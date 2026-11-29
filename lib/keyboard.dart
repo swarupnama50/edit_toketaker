@@ -218,8 +218,8 @@ class AppKeyboard extends StatelessWidget {
                 _key(
                   'SPACE',
                   onSpace,
-                  color: _letterColor,
-                  textColor: primaryColor,
+                  color: const Color.fromARGB(255, 187, 161, 211),
+                  textColor: Colors.black,
                   fontSize: 15,
                   flex: 11,
                 ),
