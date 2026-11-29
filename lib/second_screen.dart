@@ -4,12 +4,14 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
+import 'package:token_taker/receipt_viewer_screen.dart';
+import 'package:token_taker/receipttotal_calculate_sharehelper.dart';
 import 'package:token_taker/saved_tokens.dart';
-import 'package:share_plus/share_plus.dart';
+import 'package:token_taker/top_snack.dart';
 
 class SecondScreen extends StatefulWidget {
   final List<Map<String, String>> data;
@@ -31,21 +33,33 @@ class _SecondScreenState extends State<SecondScreen> {
   Color _currentReceiptBackground = Colors.white;
   Color _receiptBackground(int index) {
     const colors = [
-      Color(0xFFE3F2FD), // Light blue
-      Color(0xFFE8F5E9), // Light green
-      Color(0xFFFFF9C4), // Light yellow
-      Color(0xFFEDE7F6), // Light purple
-      Color(0xFFE0F7FA), // Light cyan
-      Color(0xFFFFE0B2), // Light orange
-      Color(0xFFFCE4EC), // Light pink
-      Color(0xFFE8EAF6), // Light indigo
-      Color(0xFFF1F8E9), // Light lime
+      Color(0xFFFFFFFF), // White (lightest)
+      Color(0xFFFFF59D), // Strong yellow
+      Color(0xFFA5D6A7), // Medium green
+      Color(0xFF90CAF9), // Medium blue
+      Color(0xFFFFCC80), // Medium orange
+      Color(0xFFCE93D8), // Medium purple
+      Color(0xFFEF9A9A), // Medium red/pink
+      Color(0xFFB0BEC5), // Medium grey
+      Color(0xFF80DEEA), // Medium cyan
     ];
 
     return colors[index % colors.length];
   }
 
   static const String _saveToDeviceGalleryKey = 'save_to_device_gallery';
+  static const String _saveDestinationKey = 'save_destination';
+
+  // 0 = app only, 1 = device gallery only, 2 = both
+  Future<int> _loadSaveDestination() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getInt(_saveDestinationKey);
+    if (saved != null && saved >= 0 && saved <= 2) return saved;
+
+    // Older versions stored a true/false switch.
+    final legacy = prefs.getBool(_saveToDeviceGalleryKey) ?? true;
+    return legacy ? 2 : 0;
+  }
 
   late Timer timer;
   DateTime currentTime = DateTime.now();
@@ -158,14 +172,9 @@ class _SecondScreenState extends State<SecondScreen> {
             (_) => ReceiptViewerScreen(
               files: files,
               initialIndex: initialIndex,
-              onShare: (file) async {
-                await SharePlus.instance.share(
-                  ShareParams(
-                    files: [XFile(file.path, mimeType: 'image/jpeg')],
-                    sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1),
-                  ),
-                );
-              },
+              onShare:
+                  (file) =>
+                      ShareHelper.shareFiles([file], onNotice: _showMessage),
             ),
       ),
     );
@@ -203,6 +212,13 @@ class _SecondScreenState extends State<SecondScreen> {
   }
 
   bool _isBusy = false;
+
+  bool _alreadySaved = false;
+
+  void _markSaved() {
+    if (mounted) setState(() => _alreadySaved = true);
+  }
+
   bool _isHEGroup(String numText) {
     return (numText.length == 2 &&
             int.tryParse(numText[0]) != null &&
@@ -297,33 +313,7 @@ class _SecondScreenState extends State<SecondScreen> {
   // SORT DATA
 
   List<Map<String, String>> getSortedData() {
-    final normal = <Map<String, String>>[];
-    final he = <Map<String, String>>[];
-    final v = <Map<String, String>>[];
-
-    for (final item in widget.data) {
-      final numText = item['num'] ?? '';
-
-      final isSingleWithHE =
-          (numText.length == 2 &&
-              int.tryParse(numText[0]) != null &&
-              (numText[1] == 'H' || numText[1] == 'E')) ||
-          numText == 'AP' ||
-          numText == 'HP';
-
-      final isDoubleWithV =
-          numText.length == 3 && RegExp(r'^[0-9]{2}V$').hasMatch(numText);
-
-      if (isDoubleWithV) {
-        v.add(item);
-      } else if (isSingleWithHE) {
-        he.add(item);
-      } else {
-        normal.add(item);
-      }
-    }
-
-    return [...normal, ...he, ...v];
+    return List<Map<String, String>>.from(widget.data);
   }
 
   // DISPLAY VALUES
@@ -400,20 +390,23 @@ class _SecondScreenState extends State<SecondScreen> {
 
   Widget _cell(String value, {bool isHeader = false}) {
     return Padding(
-      padding: EdgeInsets.symmetric(vertical: isHeader ? 7 : 5, horizontal: 3),
+      padding: EdgeInsets.symmetric(
+        vertical: isHeader ? 5 : 2.2, // <-- SPACE between rows
+        horizontal: 3,
+      ),
       child: Text(
         value,
         textAlign: TextAlign.center,
         style: TextStyle(
           color: Colors.black,
-          fontSize: isHeader ? 14 : 16,
+          fontSize: isHeader ? 14 : 17, // <-- TEXT SIZE
           fontWeight:
               isHeader
                   ? FontWeight.w700
                   : (value.isNotEmpty && !value.startsWith('₹') && value != 'X'
                       ? FontWeight.w600
                       : FontWeight.w500),
-          height: 1.2,
+          height: 1.1, // <-- line height (also affects space)
         ),
       ),
     );
@@ -474,7 +467,7 @@ class _SecondScreenState extends State<SecondScreen> {
         return null;
       }
 
-      final image = await boundary.toImage(pixelRatio: 2.0);
+      final image = await boundary.toImage(pixelRatio: 3.0);
 
       try {
         final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -501,45 +494,57 @@ class _SecondScreenState extends State<SecondScreen> {
   void _showMessage(String message, {VoidCallback? onView}) {
     if (!mounted) return;
 
+    // Normal messages go to the top.
+    if (onView == null) {
+      TopSnack.show(context, message);
+      return;
+    }
+
+    // "Image saved" message with View stays at the bottom.
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
 
     messenger.showSnackBar(
       SnackBar(
-        content: Row(
-          children: [
-            Expanded(child: Text(message)),
-            if (onView != null) ...[
-              const SizedBox(width: 8),
-              TextButton(
-                onPressed: () {
-                  messenger.hideCurrentSnackBar();
-                  onView();
-                },
-                child: const Text(
-                  'View',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
         duration: const Duration(seconds: 5),
         behavior: SnackBarBehavior.floating,
-
-        // Keep SnackBar above the bottom navigation bar.
-        margin: const EdgeInsets.fromLTRB(12, 0, 12, 100),
+        margin: const EdgeInsets.fromLTRB(50, 0, 50, 100),
+        padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+        content: Row(
+          children: [
+            Expanded(
+              child: Text(message, style: const TextStyle(fontSize: 13)),
+            ),
+            const SizedBox(width: 8),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF2878D0),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                minimumSize: const Size(76, 42),
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () {
+                messenger.hideCurrentSnackBar();
+                onView();
+              },
+              child: const Text(
+                'View',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   // SAVE RECEIPT AS JPG
-
   Future<void> _handlePrintTap() async {
-    if (_isBusy) return;
+    if (_isBusy || _alreadySaved) return;
 
     setState(() => _isBusy = true);
 
@@ -574,7 +579,6 @@ class _SecondScreenState extends State<SecondScreen> {
         return;
       }
 
-      // The background is already part of the captured receipt.
       final jpgBytes = Uint8List.fromList(
         img.encodeJpg(decodedImage, quality: 95),
       );
@@ -590,49 +594,70 @@ class _SecondScreenState extends State<SecondScreen> {
           '${two(now.day)}-${two(now.month)}-${two(now.year % 100)}_'
           '${two(hour12)}-${two(now.minute)}-${two(now.second)}_$period.jpg';
 
-      final file = File('${directory.path}/$fileName');
+      final destination = await _loadSaveDestination();
+      final saveToApp = destination != 1;
+      final saveToGallery = destination != 0;
+
+      // Gallery-only images go to a temporary folder, so they never
+      // appear in the app's Saved Tokens screen.
+      final targetDir = saveToApp ? directory : await getTemporaryDirectory();
+      final file = File('${targetDir.path}/$fileName');
 
       await file.writeAsBytes(jpgBytes, flush: true);
-      await _loadTodayReceiptCount();
-      await _loadSavedReceipts();
 
-      final prefs = await SharedPreferences.getInstance();
-      final saveToDeviceGallery =
-          prefs.getBool(_saveToDeviceGalleryKey) ?? true;
+      Future<void> deleteTempIfNeeded() async {
+        if (saveToApp) return;
+        try {
+          if (await file.exists()) await file.delete();
+        } catch (_) {}
+      }
 
-      if (!saveToDeviceGallery) {
+      if (saveToApp) {
+        await ReceiptTotals.save(fileName, getTotalAmount());
+        await _loadTodayReceiptCount();
+        await _loadSavedReceipts();
+        _markSaved();
+      }
+
+      // ---- App only ----
+      if (!saveToGallery) {
         _showMessage(
-          'Image saved in the app gallery.',
+          'Image saved in the app.',
           onView: () => _viewSavedReceipt(file),
         );
         return;
       }
 
+      // ---- Gallery (only, or both) ----
       bool hasAccess = await Gal.hasAccess();
+      if (!hasAccess) hasAccess = await Gal.requestAccess();
 
       if (!hasAccess) {
-        hasAccess = await Gal.requestAccess();
-      }
+        await deleteTempIfNeeded();
 
-      if (!hasAccess) {
-        _showMessage(
-          'Image saved in the app, but Gallery permission was denied.',
-          onView: () => _viewSavedReceipt(file),
-        );
+        if (saveToApp) {
+          _showMessage(
+            'Image saved in the app, but Gallery permission was denied.',
+            onView: () => _viewSavedReceipt(file),
+          );
+        } else {
+          _showMessage('Gallery permission was denied. Image was not saved.');
+        }
         return;
       }
 
       await Gal.putImage(file.path);
+      _markSaved();
+      await deleteTempIfNeeded();
 
-      _showMessage(
-        'Image saved in the app and device Gallery.',
-        onView: () => _viewSavedReceipt(file),
-      );
-
-      _showMessage(
-        'Image saved successfully.',
-        onView: () => _viewSavedReceipt(file),
-      );
+      if (saveToApp) {
+        _showMessage(
+          'Image saved in the app and device Gallery.',
+          onView: () => _viewSavedReceipt(file),
+        );
+      } else {
+        _showMessage('Image saved in the device Gallery.');
+      }
     } catch (e) {
       _showMessage('Could not save Image: $e');
     } finally {
@@ -642,41 +667,90 @@ class _SecondScreenState extends State<SecondScreen> {
     }
   }
 
-  // RECEIPT IMAGE
-  // Plain layout with no table borders or surrounding box.
+  // Width of a text, used to line things up with the table columns.
+  double _textWidth(String text, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    return painter.width;
+  }
 
   Widget _buildOffscreenReceipt() {
     final sortedData = getSortedData();
     final totalAmount = getTotalAmount();
 
+    // Narrower image + small side padding = bigger, clearer text.
+    const double receiptWidth = 330;
+    const double hPad = 6;
+    const double contentWidth = receiptWidth - (hPad * 2);
+
+    final cols = widget.isTRMode ? 2 : 3;
+    final colW = contentWidth / cols;
+
+    const headerStyle = TextStyle(fontSize: 14, fontWeight: FontWeight.w700);
+    const amountStyle = TextStyle(fontSize: 16, fontWeight: FontWeight.w500);
+    const dateStyle = TextStyle(fontSize: 11);
+
+    final dateText = formatDateTime(currentTime);
+
+    // Name starts exactly above the "Num" text.
+    final numW = _textWidth('Num', headerStyle);
+    final nameLeft = (colW - numW) / 2;
+
+    // Date ends exactly above the end of the "SR" / "TR" text.
+    final lastHeader = widget.isTRMode ? 'TR' : 'SR';
+    final lastHeaderW = _textWidth(lastHeader, headerStyle);
+    final lastColStart = colW * (cols - 1);
+    final headerRight = lastColStart + (colW + lastHeaderW) / 2;
+    final dateRightPad = contentWidth - headerRight;
+
+    // Total ends exactly below the widest SR / TR amount.
+    double widestAmount = 0;
+    for (final item in sortedData) {
+      final shown =
+          widget.isTRMode
+              ? displayTRValue(item['sr'] ?? '')
+              : displayValue(item['sr'] ?? '');
+      final w = _textWidth(shown, amountStyle);
+      if (w > widestAmount) widestAmount = w;
+    }
+    final amountRight = lastColStart + (colW + widestAmount) / 2;
+    final totalRightPad = contentWidth - amountRight;
+
     return Material(
       color: _currentReceiptBackground,
       child: SizedBox(
-        width: 420,
+        width: receiptWidth,
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.symmetric(horizontal: hPad, vertical: 12),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  SizedBox(width: nameLeft),
+                  // Name is cut off if there is no space. Date is never hidden.
                   Expanded(
                     child: Text(
                       widget.name,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Colors.black54,
-                      ),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.clip,
+                      style: dateStyle.copyWith(color: Colors.black54),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   Text(
-                    formatDateTime(currentTime),
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(fontSize: 11, color: Colors.black54),
+                    dateText,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: dateStyle.copyWith(color: Colors.black54),
                   ),
+                  SizedBox(width: dateRightPad),
                 ],
               ),
 
@@ -702,13 +776,18 @@ class _SecondScreenState extends State<SecondScreen> {
 
               const SizedBox(height: 6),
 
-              Text(
-                'Total: ₹ $totalAmount',
-                textAlign: TextAlign.right,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.black,
+              Padding(
+                padding: EdgeInsets.only(
+                  right: totalRightPad < 0 ? 0 : totalRightPad,
+                ),
+                child: Text(
+                  'Total: ₹ $totalAmount',
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black,
+                  ),
                 ),
               ),
             ],
@@ -865,7 +944,7 @@ class _SecondScreenState extends State<SecondScreen> {
               const Spacer(),
 
               ElevatedButton.icon(
-                onPressed: _isBusy ? null : _handlePrintTap,
+                onPressed: (_isBusy || _alreadySaved) ? null : _handlePrintTap,
                 icon:
                     _isBusy
                         ? const SizedBox(
@@ -873,8 +952,10 @@ class _SecondScreenState extends State<SecondScreen> {
                           height: 18,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                        : const Icon(Icons.save_alt),
-                label: Text(_isBusy ? 'Saving...' : 'Save'),
+                        : Icon(_alreadySaved ? Icons.check : Icons.save_alt),
+                label: Text(
+                  _isBusy ? 'Saving...' : (_alreadySaved ? 'Saved' : 'Save'),
+                ),
               ),
             ],
           ),

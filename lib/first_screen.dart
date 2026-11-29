@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:token_taker/receipttotal_calculate_sharehelper.dart';
 import 'package:token_taker/saved_tokens.dart';
 import 'package:token_taker/second_screen.dart';
 import 'dart:io';
@@ -7,6 +8,10 @@ import 'package:path_provider/path_provider.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:token_taker/payment_dialog.dart';
+import 'package:token_taker/values_screen.dart';
+import 'package:token_taker/keyboard.dart';
+import 'package:token_taker/top_snack.dart';
 
 class FirstScreen extends StatefulWidget {
   const FirstScreen({super.key});
@@ -33,6 +38,16 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   static const String _autoTrMinuteKey = 'auto_tr_minute';
   static const String _autoTrLastOnKey = 'auto_tr_last_on_date';
   static const String _autoTrPendingOffKey = 'auto_tr_pending_off';
+  static const bool _autoTrDefaultEnabled = true;
+  static const int _autoTrDefaultHour = 17;
+  static const int _autoTrDefaultMinute = 45;
+  static const String _keepNameOnClearKey = 'keep_name_on_clear';
+
+  // ===== In-app keyboard (NEW) =====
+  static const String _customKeyboardKey = 'use_custom_keyboard';
+  bool _useCustomKeyboard = true; // default ON
+  final ValueNotifier<bool> _customKbVisible = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> _kbAmountMode = ValueNotifier<bool>(false);
 
   // TR mode is switched off automatically at 7:00 PM.
   static const int _autoTrEndMinutes = 19 * 60;
@@ -53,7 +68,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       }
       isTRMode = tr;
     });
+    _resetHistory(); // <- add this line
 
+    await _saveMode(tr);
     await _saveMode(tr);
     _scheduleWorkingSave();
 
@@ -70,12 +87,11 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
     try {
       final prefs = await SharedPreferences.getInstance();
-
-      if (!(prefs.getBool(_autoTrEnabledKey) ?? false)) return;
+      if (!(prefs.getBool(_autoTrEnabledKey) ?? _autoTrDefaultEnabled)) return;
 
       final startMinutes =
-          (prefs.getInt(_autoTrHourKey) ?? 15) * 60 +
-          (prefs.getInt(_autoTrMinuteKey) ?? 0);
+          (prefs.getInt(_autoTrHourKey) ?? _autoTrDefaultHour) * 60 +
+          (prefs.getInt(_autoTrMinuteKey) ?? _autoTrDefaultMinute);
 
       final now = DateTime.now();
       final nowMinutes = now.hour * 60 + now.minute;
@@ -109,7 +125,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     }
   }
 
-  bool _saveToDeviceGallery = true;
+  // 0 = app only, 1 = device gallery only, 2 = both
+  int _saveDestination = 2;
+  static const String _saveDestinationKey = 'save_destination';
 
   bool _restoringWorkingState = false;
 
@@ -125,8 +143,10 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   final ValueNotifier<int> amountRevision = ValueNotifier<int>(0);
   final FocusNode _undoFocus = FocusNode(canRequestFocus: false);
   final FocusNode _redoFocus = FocusNode(canRequestFocus: false);
-
   final TextEditingController nameController = TextEditingController();
+  final ScrollController _listScroll = ScrollController();
+  final FocusNode _snackCancelFocus = FocusNode(canRequestFocus: false);
+  final FocusNode _snackPasteFocus = FocusNode(canRequestFocus: false);
 
   // ================= UNDO / REDO =================
 
@@ -188,6 +208,164 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
     warnedDuplicateRows.clear();
     amountRevision.value++;
+  }
+
+  // ================= IN-APP KEYBOARD (NEW) =================
+  // Which box currently has focus: 'num', 'fr' or 'sr' (sr also means TR).
+  ({String type, int index})? _focusedField() {
+    for (int i = 0; i < numFocusNodes.length; i++) {
+      if (numFocusNodes[i].hasFocus) return (type: 'num', index: i);
+      if (frFocusNodes[i].hasFocus) return (type: 'fr', index: i);
+      if (srFocusNodes[i].hasFocus) return (type: 'sr', index: i);
+    }
+    return null;
+  }
+
+  TextEditingController _controllerFor(String type, int i) {
+    if (type == 'num') return numControllers[i];
+    if (type == 'fr') return frControllers[i];
+    return srControllers[i];
+  }
+
+  void _onKeyboardKey(String key) {
+    final f = _focusedField();
+    if (f == null) return;
+
+    final c = _controllerFor(f.type, f.index);
+
+    if (f.type == 'num') {
+      final next = NumKeyboardRules.applyKey(c.text, key);
+      if (next == null) return;
+
+      c.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: next.length),
+      );
+      _onNumChanged(f.index, next);
+    } else {
+      final next = AmountKeyboardRules.applyKey(c.text, key);
+      if (next == null) return;
+
+      c.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: next.length),
+      );
+      _onAmountChanged(f.index, next, f.type == 'fr');
+    }
+  }
+
+  // Same work the amount boxes' onChanged does.
+  void _onAmountChanged(int index, String val, bool isFr) {
+    final controller = isFr ? frControllers[index] : srControllers[index];
+
+    if (val.endsWith(' ')) {
+      handleSpaceInput(controller, val, index, isFr ? 'fr' : 'sr');
+    } else {
+      handleAmountWithI(controller, val, index, isFr);
+    }
+  }
+
+  void _updateCustomKeyboardVisibility() {
+    final numFocus = numFocusNodes.any((n) => n.hasFocus);
+    final amountFocus =
+        frFocusNodes.any((n) => n.hasFocus) ||
+        srFocusNodes.any((n) => n.hasFocus);
+
+    final show = _useCustomKeyboard && (numFocus || amountFocus);
+    _kbAmountMode.value = amountFocus && !numFocus;
+
+    if (_customKbVisible.value == show) return;
+    _customKbVisible.value = show;
+
+    // Keep the focused row visible after the list shrinks.
+    if (show) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final f = _focusedField();
+        if (f == null) return;
+        final node =
+            f.type == 'num'
+                ? numFocusNodes[f.index]
+                : f.type == 'fr'
+                ? frFocusNodes[f.index]
+                : srFocusNodes[f.index];
+        final ctx = node.context;
+        if (ctx != null && ctx.mounted) {
+          Scrollable.ensureVisible(
+            ctx,
+            duration: const Duration(milliseconds: 150),
+          );
+        }
+      });
+    }
+  }
+
+  void _onKeyboardBackspace() {
+    final f = _focusedField();
+    if (f == null) return;
+
+    final c = _controllerFor(f.type, f.index);
+
+    if (c.text.isEmpty) {
+      handleBackspace(c, f.index, f.type); // same as device keyboard
+      return;
+    }
+
+    final t = c.text.substring(0, c.text.length - 1);
+    c.value = TextEditingValue(
+      text: t,
+      selection: TextSelection.collapsed(offset: t.length),
+    );
+    if (f.type == 'num') _onNumChanged(f.index, t);
+  }
+
+  // SPACE: same as pressing Space on the device keyboard.
+  void _onKeyboardSpace() {
+    final f = _focusedField();
+    if (f == null) return;
+
+    if (f.type == 'num') {
+      final value = numControllers[f.index].text.trim().toUpperCase();
+      if (!isValidCompletedNumber(value)) return;
+      checkDuplicateNumber(value, f.index);
+    }
+
+    moveToNextField(f.index, f.type);
+  }
+
+  // ENTER: same as the device keyboard's Enter action.
+  void _onKeyboardEnter() {
+    final f = _focusedField();
+    if (f == null) return;
+
+    if (f.type == 'num') {
+      final value = numControllers[f.index].text.trim().toUpperCase();
+      if (!isValidCompletedNumber(value)) return;
+      checkDuplicateNumber(value, f.index);
+      moveToNextAmount(f.index, 'num');
+    } else if (f.type == 'fr') {
+      moveToNextAmount(f.index, 'fr');
+    } else {
+      moveToNextAmount(f.index, isTRMode ? 'tr' : 'sr');
+    }
+  }
+
+  // Same work the Num box's onChanged used to do.
+  void _onNumChanged(int index, String val) {
+    final value = val.trim().toUpperCase();
+
+    if (value.length >= 2 && isValidCompletedNumber(value)) {
+      checkDuplicateNumber(value, index);
+    } else {
+      warnedDuplicateRows.remove(index);
+    }
+
+    if (val.endsWith(' ')) {
+      handleSpaceInput(numControllers[index], val, index, 'num');
+    }
+
+    if (val.isEmpty) {
+      compactRowsAfterDelete(index);
+    }
   }
 
   // Switching back to FR, SR mode:
@@ -359,7 +537,8 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   }
 
   bool _hasCurrentData() {
-    return nameController.text.trim().isNotEmpty ||
+    final name = nameController.text.trim();
+    return name.isNotEmpty ||
         numControllers.any((c) => c.text.trim().isNotEmpty) ||
         frControllers.any((c) => c.text.trim().isNotEmpty) ||
         srControllers.any((c) => c.text.trim().isNotEmpty);
@@ -446,6 +625,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
   Future<void> _loadTodayReceiptCount() async {
     try {
+      await ReceiptStorage.trashOld(); // <- add
       final prefs = await SharedPreferences.getInstance();
 
       int? lastViewed = prefs.getInt(_lastGalleryViewedKey);
@@ -487,7 +667,8 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     showMenu<String>(
       context: context,
       position: const RelativeRect.fromLTRB(0, 80, 0, 0),
-      items: const [
+      items: [
+        // <- no const
         PopupMenuItem(
           value: 'drafts',
           child: Row(
@@ -515,6 +696,26 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
           ),
         ),
         PopupMenuItem(
+          value: 'values',
+          child: Row(
+            children: [
+              Icon(Icons.calculate_outlined),
+              SizedBox(width: 12),
+              Text('Values'),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'payment',
+          child: Row(
+            children: [
+              Icon(Icons.payment_outlined),
+              SizedBox(width: 12),
+              Text('Payment'),
+            ],
+          ),
+        ),
+        PopupMenuItem(
           value: 'settings',
           child: Row(
             children: [
@@ -524,16 +725,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
             ],
           ),
         ),
-        PopupMenuItem(
-          value: 'about',
-          child: Row(
-            children: [
-              Icon(Icons.info_outline),
-              SizedBox(width: 12),
-              Text('About'),
-            ],
-          ),
-        ),
+
         PopupMenuItem(
           value: 'how_to_use',
           child: Row(
@@ -558,12 +750,19 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         case 'copy':
           _copyTokenData();
           break;
+        case 'values':
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (context) => const ValuesScreen()),
+          );
+          break;
+        case 'payment':
+          PaymentDialog.show(context);
+          break;
         case 'settings':
           showSettingsDialog();
           break;
-        case 'about':
-          showAboutDialog();
-          break;
+
         case 'how_to_use':
           showHowToUseDialog();
           break;
@@ -573,25 +772,151 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
   Future<void> showSettingsDialog() async {
     final prefs = await SharedPreferences.getInstance();
-    final savedValue = prefs.getBool(_saveToDeviceGalleryKey) ?? true;
 
-    bool autoTrEnabled = prefs.getBool(_autoTrEnabledKey) ?? false;
+    bool autoTrEnabled =
+        prefs.getBool(_autoTrEnabledKey) ?? _autoTrDefaultEnabled;
+    bool keepNameOnClear = prefs.getBool(_keepNameOnClearKey) ?? true;
+
     TimeOfDay autoTrTime = TimeOfDay(
-      hour: prefs.getInt(_autoTrHourKey) ?? 15,
-      minute: prefs.getInt(_autoTrMinuteKey) ?? 0,
+      hour: prefs.getInt(_autoTrHourKey) ?? _autoTrDefaultHour,
+      minute: prefs.getInt(_autoTrMinuteKey) ?? _autoTrDefaultMinute,
     );
+
+    // Use the saved choice; older versions stored a true/false switch.
+    final savedDestination =
+        prefs.getInt(_saveDestinationKey) ??
+        ((prefs.getBool(_saveToDeviceGalleryKey) ?? true) ? 2 : 0);
 
     if (!mounted) return;
 
     setState(() {
-      _saveToDeviceGallery = savedValue;
+      _saveDestination = savedDestination;
     });
+
+    int shareMode =
+        prefs.getInt(ShareHelper.modeKey) ?? ShareHelper.defaultMode;
+    bool shareWithCaption =
+        prefs.getBool(ShareHelper.captionKey) ?? ShareHelper.defaultCaption;
+    bool appKeyboard = _useCustomKeyboard; // NEW
+
+    // Keep only the last 10 digits (older saves may include 91).
+    String initialNumber = (prefs.getString(ShareHelper.numberKey) ?? '')
+        .replaceAll(RegExp(r'\D'), '');
+    if (initialNumber.length > 10) {
+      initialNumber = initialNumber.substring(initialNumber.length - 10);
+    }
+
+    final shareNumberController = TextEditingController(text: initialNumber);
+    String savedNumber = initialNumber;
+    final settingsScroll = ScrollController();
+
+    bool saveOpen = false;
+    bool shareOpen = false;
+
+    const saveOptions = [
+      (0, 'App only', 'Only in the Saved Tokens screen'),
+      (1, 'Device Gallery only', 'Only in your phone gallery'),
+      (2, 'App and Device Gallery', 'Save in both places'),
+    ];
+
+    const shareOptions = [
+      (0, 'Send to a WhatsApp number', 'Opens that chat, ready to send'),
+      (1, 'Open WhatsApp', 'Choose the person inside WhatsApp'),
+      (2, 'Normal share', 'Choose any app'),
+    ];
 
     await showDialog<void>(
       context: context,
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
+            // Closed dropdown header showing the current choice.
+            Widget dropdownHeader({
+              required String title,
+              required String current,
+              required bool open,
+              required VoidCallback onTap,
+            }) {
+              return InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: onTap,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: open ? _primaryColor : _borderColor,
+                      width: open ? 1.5 : 1,
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFF687282),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              current,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        open ? Icons.arrow_drop_up : Icons.arrow_drop_down,
+                        color: _primaryColor,
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            // One option row inside an open dropdown.
+            Widget optionTile({
+              required String title,
+              required String subtitle,
+              required bool selected,
+              required VoidCallback onTap,
+            }) {
+              return ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                dense: true,
+                title: Text(title),
+                subtitle: Text(subtitle, style: const TextStyle(fontSize: 12)),
+                trailing: Icon(
+                  selected
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                  color: selected ? _primaryColor : Colors.grey,
+                ),
+                onTap: onTap,
+              );
+            }
+
+            final saveCurrent =
+                saveOptions.firstWhere((o) => o.$1 == _saveDestination).$2;
+            final shareCurrent =
+                shareOptions.firstWhere((o) => o.$1 == shareMode).$2;
+
+            final numberComplete = shareNumberController.text.length == 10;
+            final numberSaved =
+                numberComplete && shareNumberController.text == savedNumber;
+
             return AlertDialog(
               title: const Row(
                 children: [
@@ -601,33 +926,205 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                 ],
               ),
               content: SingleChildScrollView(
+                controller: settingsScroll,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    // ---------- SAVE IMAGE TO ----------
+                    dropdownHeader(
+                      title: 'Save image to',
+                      current: saveCurrent,
+                      open: saveOpen,
+                      onTap:
+                          () => setDialogState(() {
+                            saveOpen = !saveOpen;
+                            shareOpen = false;
+                          }),
+                    ),
+                    if (saveOpen)
+                      Container(
+                        margin: const EdgeInsets.only(top: 4),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: _borderColor),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Column(
+                          children: [
+                            for (final option in saveOptions)
+                              optionTile(
+                                title: option.$2,
+                                subtitle: option.$3,
+                                selected: _saveDestination == option.$1,
+                                onTap: () async {
+                                  setDialogState(() {
+                                    _saveDestination = option.$1;
+                                    saveOpen = false;
+                                  });
+                                  setState(() => _saveDestination = option.$1);
+                                  await prefs.setInt(
+                                    _saveDestinationKey,
+                                    option.$1,
+                                  );
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+
+                    const SizedBox(height: 14),
+
+                    // ---------- WHEN SHARE IS TAPPED ----------
+                    dropdownHeader(
+                      title: 'When Share is tapped',
+                      current: shareCurrent,
+                      open: shareOpen,
+                      onTap:
+                          () => setDialogState(() {
+                            shareOpen = !shareOpen;
+                            saveOpen = false;
+                          }),
+                    ),
+                    if (shareOpen)
+                      Container(
+                        margin: const EdgeInsets.only(top: 4),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: _borderColor),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Column(
+                          children: [
+                            for (final option in shareOptions) ...[
+                              optionTile(
+                                title: option.$2,
+                                subtitle: option.$3,
+                                selected: shareMode == option.$1,
+                                onTap: () async {
+                                  setDialogState(() {
+                                    shareMode = option.$1;
+                                    // Keep the list open for option 0 so the
+                                    // number can be typed right below it.
+                                    if (option.$1 != 0) shareOpen = false;
+                                  });
+                                  await prefs.setInt(
+                                    ShareHelper.modeKey,
+                                    option.$1,
+                                  );
+                                },
+                              ),
+
+                              // WhatsApp number box + Save button,
+                              // right below "Send to a WhatsApp number".
+                              if (option.$1 == 0 && shareMode == 0)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    8,
+                                    0,
+                                    8,
+                                    8,
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        child: TextField(
+                                          controller: shareNumberController,
+                                          keyboardType: TextInputType.phone,
+                                          inputFormatters: [
+                                            FilteringTextInputFormatter
+                                                .digitsOnly,
+                                            LengthLimitingTextInputFormatter(
+                                              10,
+                                            ),
+                                          ],
+                                          decoration: const InputDecoration(
+                                            labelText: 'Enter WhatsApp No.',
+
+                                            prefixText: '+91 ',
+                                            helperText: '10 digits only',
+                                            border: OutlineInputBorder(),
+                                            isDense: true,
+                                          ),
+                                          onChanged:
+                                              (_) => setDialogState(() {}),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 2),
+                                        child: ElevatedButton(
+                                          onPressed:
+                                              (numberComplete && !numberSaved)
+                                                  ? () async {
+                                                    final value =
+                                                        shareNumberController
+                                                            .text;
+                                                    await prefs.setString(
+                                                      ShareHelper.numberKey,
+                                                      value,
+                                                    );
+                                                    setDialogState(
+                                                      () => savedNumber = value,
+                                                    );
+                                                  }
+                                                  : null,
+                                          child: Text(
+                                            numberSaved ? 'Saved' : 'Save',
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ],
+                        ),
+                      ),
+
+                    const Divider(height: 28),
+                    // ---------- APP KEYBOARD (NEW) ----------
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text(
-                        'Save to device Gallery',
+                        'App keyboard',
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
                       subtitle: const Text(
-                        'Show newly downloaded images in your device gallery',
+                        'Use the built-in keyboard for Num and amount boxes. '
+                        'Turn off to use the device keyboard.',
                       ),
-                      value: _saveToDeviceGallery,
+                      value: appKeyboard,
+                      activeTrackColor: _primaryColor,
+                      onChanged: (value) async {
+                        setDialogState(() => appKeyboard = value);
+                        setState(() => _useCustomKeyboard = value);
+                        _updateCustomKeyboardVisibility();
+                        await prefs.setBool(_customKeyboardKey, value);
+                      },
+                    ),
+                    const Divider(height: 28),
+                    // ---------- SHARE WITH CAPTION ----------
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Share with caption',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: const Text(
+                        'Include receipt captions when sharing images.',
+                      ),
+                      value: shareWithCaption,
                       activeTrackColor: _primaryColor,
                       onChanged: (value) async {
                         setDialogState(() {
-                          _saveToDeviceGallery = value;
+                          shareWithCaption = value;
                         });
 
-                        setState(() {
-                          _saveToDeviceGallery = value;
-                        });
-
-                        await prefs.setBool(_saveToDeviceGalleryKey, value);
+                        await prefs.setBool(ShareHelper.captionKey, value);
                       },
                     ),
-                    const Divider(),
+                    const Divider(height: 28),
+                    // ---------- AUTO TR MODE ----------
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text(
@@ -645,6 +1142,19 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                           autoTrEnabled = value;
                         });
 
+                        // Scroll down so the time option is visible.
+                        if (value) {
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (settingsScroll.hasClients) {
+                              settingsScroll.animateTo(
+                                settingsScroll.position.maxScrollExtent,
+                                duration: const Duration(milliseconds: 250),
+                                curve: Curves.easeOut,
+                              );
+                            }
+                          });
+                        }
+
                         await prefs.setBool(_autoTrEnabledKey, value);
 
                         if (value) {
@@ -656,6 +1166,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                         }
                       },
                     ),
+
                     if (autoTrEnabled)
                       ListTile(
                         contentPadding: EdgeInsets.zero,
@@ -678,9 +1189,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                             context: dialogContext,
                             initialTime: autoTrTime,
                             helpText: 'TR mode start time (before 7:00 PM)',
-                            initialEntryMode:
-                                TimePickerEntryMode
-                                    .input, // text input mode by default
+                            initialEntryMode: TimePickerEntryMode.input,
                             builder: (context, child) {
                               return Theme(
                                 data: Theme.of(context).copyWith(
@@ -697,7 +1206,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                                                   ? _primaryColor
                                                   : Colors.transparent,
                                         ),
-                                    // Selected AM/PM text is white, the other one is gray.
+                                    // Selected AM/PM text is white, the other is gray.
                                     dayPeriodTextColor:
                                         WidgetStateColor.resolveWith(
                                           (states) =>
@@ -740,6 +1249,29 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                           await _checkAutoTrSchedule();
                         },
                       ),
+                    const Divider(height: 28),
+                    // ---------- KEEP NAME WHEN CLEARING ----------
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Keep name when clearing',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: const Text(
+                        'Keep the name when using Clear All.',
+                      ),
+                      value: keepNameOnClear,
+                      activeTrackColor: _primaryColor,
+                      onChanged: (value) async {
+                        setDialogState(() {
+                          keepNameOnClear = value;
+                        });
+
+                        await prefs.setBool(_keepNameOnClearKey, value);
+                      },
+                    ),
+
+                    const Divider(height: 28),
                   ],
                 ),
               ),
@@ -754,34 +1286,12 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         );
       },
     );
-  }
 
-  void showAboutDialog() {
-    showDialog(
-      context: context,
-      builder:
-          (context) => AlertDialog(
-            title: const Row(
-              children: [
-                Icon(Icons.info_outline, color: _primaryColor),
-                SizedBox(width: 8),
-                Text('About Token Taker'),
-              ],
-            ),
-            content: const Text(
-              'Token Taker\n\n'
-              'A simple app to manage token numbers, '
-              'FR/SR/TR amounts, calculate totals, '
-              'save receipts, and manage drafts.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Close'),
-              ),
-            ],
-          ),
-    );
+    // Dispose after the dialog's closing animation has finished.
+    Future.delayed(const Duration(milliseconds: 400), () {
+      shareNumberController.dispose();
+      settingsScroll.dispose();
+    });
   }
 
   void showHowToUseDialog() {
@@ -1132,7 +1642,15 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
       _restoringWorkingState = true;
 
-      // Ensure enough controllers exist to restore every saved row.
+      // Ignore blank rows at the end, so old saved extras are dropped too.
+      while (rows.isNotEmpty &&
+          (rows.last['num'] as String? ?? '').trim().isEmpty &&
+          (rows.last['fr'] as String? ?? '').trim().isEmpty &&
+          (rows.last['sr'] as String? ?? '').trim().isEmpty) {
+        rows.removeLast();
+      }
+
+      // Filled rows + exactly one blank row below.
       final requiredRows = (rows.length + 1).clamp(1, 200);
 
       while (numControllers.length < requiredRows) {
@@ -1201,6 +1719,12 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
   //===================Paste=========================
   Future<void> pasteTokenData() async {
+    // Capture keyboard state before anything changes it.
+    // (Also counts the in-app keyboard.)
+    final keyboardWasOpen =
+        MediaQuery.of(context).viewInsets.bottom > 0 || _customKbVisible.value;
+    final previousFocus = FocusManager.instance.primaryFocus;
+
     final clipboardData = await Clipboard.getData(Clipboard.kTextPlain);
     final rawText = clipboardData?.text;
 
@@ -1286,7 +1810,10 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
           final amount = int.tryParse(possibleAmount);
 
-          if (amount == null || amount < 1 || amount > 15000) {
+          if (amount == null ||
+              amount < 1 ||
+              amount > 15000 ||
+              possibleAmount.startsWith('0')) {
             continue;
           }
 
@@ -1354,7 +1881,11 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
         if (digitsOnly.hasMatch(t)) {
           final amount = int.tryParse(t);
-          final valid = amount != null && amount >= 1 && amount <= 15000;
+          final valid =
+              amount != null &&
+              amount >= 1 &&
+              amount <= 15000 &&
+              !t.startsWith('0');
 
           if (valid) {
             if (pendingLabel == 'FR') {
@@ -1400,6 +1931,19 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
     if (parsedRows.isEmpty || !mounted) return;
 
+    // If the list already has entries, ask before pasting more.
+    if (numControllers.any((c) => c.text.trim().isNotEmpty)) {
+      final confirmed = await _confirmPasteSnackBar(parsedRows.length);
+
+      if (!mounted) return;
+
+      if (!confirmed) {
+        // Cancelled or timed out: put the cursor/keyboard back as it was.
+        _restoreKeyboardAfterPaste(keyboardWasOpen, previousFocus, false);
+        return;
+      }
+    }
+
     int startIndex = numControllers.indexWhere(
       (controller) => controller.text.trim().isEmpty,
     );
@@ -1429,6 +1973,136 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     });
 
     _scheduleWorkingSave();
+
+    // Keyboard open -> focus the last empty Num box. Closed -> stay closed.
+    _restoreKeyboardAfterPaste(keyboardWasOpen, previousFocus, true);
+  }
+
+  Future<bool> _confirmPasteSnackBar(int rowCount) {
+    final completer = Completer<bool>();
+    final messenger = ScaffoldMessenger.of(context);
+
+    messenger.hideCurrentSnackBar();
+
+    final controller = messenger.showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 8),
+        behavior: SnackBarBehavior.floating,
+        // Bigger side margins = narrower snackbar.
+        margin: const EdgeInsets.fromLTRB(40, 0, 40, 100),
+        padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
+        content: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Add $rowCount ${rowCount == 1 ? 'row' : 'rows'} below?',
+                style: const TextStyle(fontSize: 13),
+              ),
+            ),
+            TextButton(
+              focusNode: _snackCancelFocus,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: () {
+                if (!completer.isCompleted) completer.complete(false);
+                messenger.hideCurrentSnackBar();
+              },
+              child: const Text(
+                'Cancel',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            ),
+            const SizedBox(width: 4),
+            // Paste button: bigger and filled, so it stands out.
+            ElevatedButton(
+              focusNode: _snackPasteFocus,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF8AB8F0),
+                foregroundColor: Colors.black,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 22,
+                  vertical: 10,
+                ),
+                minimumSize: const Size(80, 40),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () {
+                if (!completer.isCompleted) completer.complete(true);
+                messenger.hideCurrentSnackBar();
+              },
+              child: const Text(
+                'Paste',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    // Timeout or replaced by another snackbar counts as Cancel.
+    controller.closed.then((_) {
+      if (!completer.isCompleted) completer.complete(false);
+    });
+
+    return completer.future;
+  }
+
+  void _restoreKeyboardAfterPaste(
+    bool keyboardWasOpen,
+    FocusNode? previousFocus,
+    bool goToEmptyNum,
+  ) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+
+      // Keyboard was closed: keep it closed.
+      if (!keyboardWasOpen) {
+        hideKeyboard();
+        return;
+      }
+
+      // Cancel: go back to the field the user was in.
+      if (!goToEmptyNum) {
+        if (previousFocus != null && previousFocus.canRequestFocus) {
+          FocusScope.of(context).requestFocus(previousFocus);
+          if (!_useCustomKeyboard) {
+            SystemChannels.textInput.invokeMethod('TextInput.show');
+          }
+        }
+        return;
+      }
+
+      // Paste: the last empty Num row may not be built yet (lazy list).
+      // Scroll to the bottom, wait for it to be built, then focus it.
+      for (int attempt = 0; attempt < 3; attempt++) {
+        if (_listScroll.hasClients) {
+          _listScroll.jumpTo(_listScroll.position.maxScrollExtent);
+        }
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted) return;
+      }
+
+      final emptyIndex = numControllers.indexWhere(
+        (c) => c.text.trim().isEmpty,
+      );
+      if (emptyIndex == -1) return;
+
+      final node = numFocusNodes[emptyIndex];
+
+      if (node.canRequestFocus) {
+        FocusScope.of(context).requestFocus(node);
+        if (!_useCustomKeyboard) {
+          SystemChannels.textInput.invokeMethod('TextInput.show');
+        }
+      }
+    });
   }
 
   Future<void> _saveCurrentDraft() async {
@@ -1479,6 +2153,8 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     amountRevision.value++;
 
     if (mounted) setState(() {});
+    _scheduleWorkingSave();
+
     _scheduleWorkingSave();
   }
 
@@ -1769,6 +2445,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   Future<void> _loadMode() async {
     final prefs = await SharedPreferences.getInstance();
     final savedMode = prefs.getBool('isTRMode') ?? false;
+    _useCustomKeyboard = prefs.getBool(_customKeyboardKey) ?? true; // NEW
 
     if (!mounted) return;
 
@@ -1869,6 +2546,40 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         value == 'HP';
   }
 
+  // From SR, jump to the next blank box below.
+  // Priority inside a row: blank Num -> blank FR -> blank SR.
+  // Rows that are completely filled are skipped.
+  void _focusBelowFromSr(int rowIndex) {
+    final sortedIndexes = getSortedRowIndexes();
+    final position = sortedIndexes.indexOf(rowIndex);
+
+    if (position == -1) return;
+
+    for (int i = position + 1; i < sortedIndexes.length; i++) {
+      final index = sortedIndexes[i];
+
+      // 1st priority: Num box is blank or not a complete number yet.
+      if (!isFirstFilled(index)) {
+        FocusScope.of(context).requestFocus(numFocusNodes[index]);
+        return;
+      }
+
+      // 2nd priority: FR box is blank.
+      if (frControllers[index].text.trim().isEmpty) {
+        FocusScope.of(context).requestFocus(frFocusNodes[index]);
+        return;
+      }
+
+      // 3rd priority: SR box is blank.
+      if (srControllers[index].text.trim().isEmpty) {
+        FocusScope.of(context).requestFocus(srFocusNodes[index]);
+        return;
+      }
+
+      // Row is completely filled, check the next row.
+    }
+  }
+
   void moveToNextField(int rowIndex, String currentField) {
     if (currentField == 'num') {
       if (isTRMode) {
@@ -1883,6 +2594,18 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       FocusScope.of(context).requestFocus(srFocusNodes[rowIndex]);
       return;
     }
+    if (currentField == 'fr') {
+      FocusScope.of(context).requestFocus(srFocusNodes[rowIndex]);
+      return;
+    }
+
+    // NEW: in FR/SR mode, SR jumps to the row below (FR if empty, else SR).
+    if (!isTRMode && currentField == 'sr') {
+      _focusBelowFromSr(rowIndex);
+      return;
+    }
+
+    // After SR/TR, move to the next visible row's Num field.
 
     // After SR/TR, move to the next visible row's Num field.
     final sortedIndexes = getSortedRowIndexes();
@@ -1915,6 +2638,11 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   }
 
   void moveToNextAmount(int rowIndex, String fieldType) {
+    // NEW: in FR/SR mode, SR jumps to the row below (FR if empty, else SR).
+    if (!isTRMode && fieldType == 'sr') {
+      _focusBelowFromSr(rowIndex);
+      return;
+    }
     final sortedIndexes = getSortedRowIndexes();
     final position = sortedIndexes.indexOf(rowIndex);
 
@@ -1974,18 +2702,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     Duration duration = const Duration(seconds: 2),
   }) {
     if (!mounted) return;
-
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: duration,
-        behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.fromLTRB(12, 0, 12, 100),
-      ),
-    );
+    TopSnack.show(context, message, duration: duration);
   }
 
   void handleSpaceInput(
@@ -2027,6 +2744,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     required InputDecoration decoration,
     required double width,
     required bool enabled,
+    bool highlight = false,
     required TextInputType keyboardType,
     List<TextInputFormatter>? inputFormatters,
     TextAlign textAlign = TextAlign.center,
@@ -2095,7 +2813,10 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(9),
-              borderSide: const BorderSide(color: _borderColor, width: 1),
+              borderSide: BorderSide(
+                color: highlight ? _primaryColor : _borderColor,
+                width: highlight ? 1.7 : 1,
+              ),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(9),
@@ -2178,15 +2899,19 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     final appDir = await getApplicationDocumentsDirectory();
     final directory = Directory('${appDir.path}/saved_receipts');
 
-    if (!await directory.exists()) return;
     if (!mounted) return;
 
+    // The folder may not exist yet. Open the screen anyway with an empty list.
     final receipts =
-        directory
-            .listSync()
-            .whereType<File>()
-            .where((file) => file.path.toLowerCase().endsWith('.jpg'))
-            .toList();
+        await directory.exists()
+            ? directory
+                .listSync()
+                .whereType<File>()
+                .where((file) => file.path.toLowerCase().endsWith('.jpg'))
+                .toList()
+            : <File>[];
+
+    if (!mounted) return;
 
     await Navigator.push(
       context,
@@ -2228,13 +2953,23 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     );
 
     if (confirmed != true || !mounted) return;
+    // Drop focus BEFORE the focus nodes are disposed.
+    hideKeyboard();
+    _customKbVisible.value = false;
+    _kbAmountMode.value = false;
 
     // Cancel any pending auto-save.
     _workingSaveTimer?.cancel();
 
+    final prefs = await SharedPreferences.getInstance();
+    final keepName = prefs.getBool(_keepNameOnClearKey) ?? true;
+
+    if (!mounted) return;
+
     setState(() {
       _trFromFr.clear();
       _hiddenFr.clear();
+
       // Dispose all existing controllers and focus nodes.
       for (final controller in numControllers) {
         _numberWasEmpty.remove(controller);
@@ -2261,7 +2996,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         node.dispose();
       }
 
-      // Remove all rows and focus nodes.
       numControllers.clear();
       frControllers.clear();
       srControllers.clear();
@@ -2270,21 +3004,23 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       frFocusNodes.clear();
       srFocusNodes.clear();
 
-      // Reset the current token.
-      nameController.clear();
+      // Keep or clear the name according to Settings.
+      if (!keepName) {
+        nameController.clear();
+      }
+
       warnedDuplicateRows.clear();
       _activeDraftId = null;
 
-      // Create exactly one fresh row.
       addNewRow();
-
-      // Refresh total and Continue button.
       amountRevision.value++;
     });
     _resetHistory();
 
     // Save the fresh state so reopening the app keeps it blank.
     await _saveWorkingState();
+    _customKbVisible.value = false;
+    _kbAmountMode.value = false;
 
     if (!mounted) return;
 
@@ -2456,9 +3192,13 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     frControllers.add(frController);
     srControllers.add(srController);
 
-    numFocusNodes.add(FocusNode());
-    frFocusNodes.add(FocusNode());
-    srFocusNodes.add(FocusNode());
+    // Num focus node also drives the in-app keyboard (NEW).
+    final numNode = FocusNode();
+    numNode.addListener(_updateCustomKeyboardVisibility);
+    numFocusNodes.add(numNode);
+
+    frFocusNodes.add(FocusNode()..addListener(_updateCustomKeyboardVisibility));
+    srFocusNodes.add(FocusNode()..addListener(_updateCustomKeyboardVisibility));
   }
 
   // ================= REMOVE ROW =================
@@ -2687,6 +3427,10 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
   Widget buildRow(int index) {
     const double gap = 3;
+    // The first blank Num box is highlighted, so it is clear where to type.
+    final firstEmptyIndex = numControllers.indexWhere(
+      (c) => c.text.trim().isEmpty,
+    );
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
@@ -2700,7 +3444,10 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
               fieldType: 'num',
               width: double.infinity,
               enabled: isNumEnabled(index),
-              keyboardType: TextInputType.text,
+              highlight: index == firstEmptyIndex,
+              // NEW: no device keyboard when the app keyboard is on.
+              keyboardType:
+                  _useCustomKeyboard ? TextInputType.none : TextInputType.text,
               inputFormatters: [
                 LengthLimitingTextInputFormatter(4),
                 TextInputFormatter.withFunction((oldValue, newValue) {
@@ -2727,23 +3474,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                   return oldValue;
                 }),
               ],
-              onChanged: (val) {
-                final value = val.trim().toUpperCase();
-
-                if (value.length >= 2 && isValidCompletedNumber(value)) {
-                  checkDuplicateNumber(value, index);
-                } else {
-                  warnedDuplicateRows.remove(index);
-                }
-
-                if (val.endsWith(' ')) {
-                  handleSpaceInput(numControllers[index], val, index, 'num');
-                }
-
-                if (val.isEmpty) {
-                  compactRowsAfterDelete(index);
-                }
-              },
+              onChanged: (val) => _onNumChanged(index, val),
               onSubmitted: (_) {
                 final value = numControllers[index].text.trim().toUpperCase();
 
@@ -2770,7 +3501,10 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                 fieldType: 'fr',
                 width: double.infinity,
                 enabled: isFirstFilled(index),
-                keyboardType: TextInputType.text,
+                keyboardType:
+                    _useCustomKeyboard
+                        ? TextInputType.none
+                        : TextInputType.text,
                 inputFormatters: [AmountInputFormatter()],
                 onChanged: (val) {
                   if (val.endsWith(' ')) {
@@ -2794,7 +3528,8 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
               fieldType: 'sr',
               width: double.infinity,
               enabled: isFirstFilled(index),
-              keyboardType: TextInputType.text,
+              keyboardType:
+                  _useCustomKeyboard ? TextInputType.none : TextInputType.text,
               inputFormatters: [AmountInputFormatter()],
               onChanged: (val) {
                 if (val.endsWith(' ')) {
@@ -2820,6 +3555,10 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     _undoFocus.dispose();
     _redoFocus.dispose();
     _autoTrTimer?.cancel();
+    _listScroll.dispose();
+    _snackCancelFocus.dispose();
+    _snackPasteFocus.dispose();
+    _kbAmountMode.dispose();
 
     // Save the latest working list before disposing.
     _saveWorkingState();
@@ -2852,6 +3591,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
     nameController.dispose();
     amountRevision.dispose();
+    _customKbVisible.dispose(); // NEW
 
     super.dispose();
   }
@@ -2906,7 +3646,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                   }
                   isTRMode = newMode;
                 });
-
+                _resetHistory();
                 await _saveMode(newMode);
                 _scheduleWorkingSave();
               },
@@ -2939,14 +3679,14 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                 Expanded(
                   child: Center(
                     child: Text(
-  'Num(${numControllers.where((c) => c.text.trim().isNotEmpty).length})',
-  style: const TextStyle(
-    fontSize: 12,
-    fontWeight: FontWeight.w700,
-    letterSpacing: 1,
-    color: Color(0xFF687282),
-  ),
-),
+                      'Num(${numControllers.where((c) => c.text.trim().isNotEmpty).length})',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1,
+                        color: Color(0xFF687282),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 3),
@@ -2987,6 +3727,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
           Expanded(
             child: ListView.builder(
+              controller: _listScroll,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               itemCount: sortedIndexes.length,
               itemBuilder: (context, index) => buildRow(sortedIndexes[index]),
@@ -3009,7 +3750,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                       // Gallery
                       Expanded(
                         child: IconButton(
-                          tooltip: 'Saved tokens',
+                          tooltip: 'Tokens',
                           onPressed: _openSavedReceipts,
                           icon: Stack(
                             clipBehavior: Clip.none,
@@ -3152,14 +3893,8 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                                                 srControllers[i].text
                                                     .trim()
                                                     .isEmpty) {
-                                              ScaffoldMessenger.of(
-                                                context,
-                                              ).showSnackBar(
-                                                const SnackBar(
-                                                  content: Text(
-                                                    'Please fill all TR amount boxes before continuing.',
-                                                  ),
-                                                ),
+                                              _showAppSnackBar(
+                                                'Please fill all TR amount boxes before continuing.',
                                               );
                                               return;
                                             }
@@ -3180,6 +3915,35 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
               );
             },
           ),
+
+          // ===== In-app keyboard with Android Back handling =====
+          ListenableBuilder(
+            listenable: Listenable.merge([_customKbVisible, _kbAmountMode]),
+            builder: (context, _) {
+              final keyboardVisible = _customKbVisible.value;
+
+              return PopScope(
+                canPop: !keyboardVisible,
+                onPopInvokedWithResult: (didPop, result) {
+                  if (!didPop && keyboardVisible) {
+                    _customKbVisible.value = false;
+                    FocusManager.instance.primaryFocus?.unfocus();
+                  }
+                },
+                child:
+                    keyboardVisible
+                        ? AppKeyboard(
+                          primaryColor: _primaryColor,
+                          amountMode: _kbAmountMode.value,
+                          onKey: _onKeyboardKey,
+                          onBackspace: _onKeyboardBackspace,
+                          onSpace: _onKeyboardSpace,
+                          onEnter: _onKeyboardEnter,
+                        )
+                        : const SizedBox.shrink(),
+              );
+            },
+          ),
         ],
       ),
     );
@@ -3194,10 +3958,11 @@ class AmountInputFormatter extends TextInputFormatter {
   ) {
     final text = newValue.text;
 
-    // Allow up to 5 digits, optional I at the end,
-    // or one trailing space for keyboard navigation.
-    if (RegExp(r'^\d{0,5}[Ii]?$').hasMatch(text) ||
-        RegExp(r'^\d{0,5}[Ii]? $').hasMatch(text)) {
+    // First digit must be 1-9; after that 0-9 is allowed (1010, 1001, 11020).
+    // Up to 5 digits, optional "i" at the end, or one trailing space
+    // for keyboard navigation.
+    if (RegExp(r'^(?:[1-9]\d{0,4}[Ii]?)?$').hasMatch(text) ||
+        RegExp(r'^(?:[1-9]\d{0,4}[Ii]?)? $').hasMatch(text)) {
       return newValue;
     }
 
