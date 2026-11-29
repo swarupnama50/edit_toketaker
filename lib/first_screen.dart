@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:token_taker/payment_dialog.dart';
 import 'package:token_taker/values_screen.dart';
 import 'package:token_taker/keyboard.dart';
+import 'package:token_taker/top_snack.dart';
 
 class FirstScreen extends StatefulWidget {
   const FirstScreen({super.key});
@@ -624,6 +625,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
   Future<void> _loadTodayReceiptCount() async {
     try {
+      await ReceiptStorage.trashOld(); // <- add
       final prefs = await SharedPreferences.getInstance();
 
       int? lastViewed = prefs.getInt(_lastGalleryViewedKey);
@@ -1986,38 +1988,57 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       SnackBar(
         duration: const Duration(seconds: 8),
         behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.fromLTRB(12, 0, 12, 100),
-        padding: const EdgeInsets.fromLTRB(16, 2, 6, 2),
+        // Bigger side margins = narrower snackbar.
+        margin: const EdgeInsets.fromLTRB(40, 0, 40, 100),
+        padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
         content: Row(
           children: [
             Expanded(
               child: Text(
-                'Add $rowCount ${rowCount == 1 ? 'row' : 'rows'} below existing data?',
+                'Add $rowCount ${rowCount == 1 ? 'row' : 'rows'} below?',
+                style: const TextStyle(fontSize: 13),
               ),
             ),
             TextButton(
               focusNode: _snackCancelFocus,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               onPressed: () {
                 if (!completer.isCompleted) completer.complete(false);
                 messenger.hideCurrentSnackBar();
               },
               child: const Text(
                 'Cancel',
-                style: TextStyle(color: Colors.white70),
+                style: TextStyle(color: Colors.white70, fontSize: 12),
               ),
             ),
-            TextButton(
+            const SizedBox(width: 4),
+            // Paste button: bigger and filled, so it stands out.
+            ElevatedButton(
               focusNode: _snackPasteFocus,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF8AB8F0),
+                foregroundColor: Colors.black,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 22,
+                  vertical: 10,
+                ),
+                minimumSize: const Size(80, 40),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
               onPressed: () {
                 if (!completer.isCompleted) completer.complete(true);
                 messenger.hideCurrentSnackBar();
               },
               child: const Text(
                 'Paste',
-                style: TextStyle(
-                  color: Color(0xFF8AB8F0),
-                  fontWeight: FontWeight.bold,
-                ),
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
             ),
           ],
@@ -2681,18 +2702,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     Duration duration = const Duration(seconds: 2),
   }) {
     if (!mounted) return;
-
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: duration,
-        behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.fromLTRB(12, 0, 12, 100),
-      ),
-    );
+    TopSnack.show(context, message, duration: duration);
   }
 
   void handleSpaceInput(
@@ -3883,14 +3893,8 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                                                 srControllers[i].text
                                                     .trim()
                                                     .isEmpty) {
-                                              ScaffoldMessenger.of(
-                                                context,
-                                              ).showSnackBar(
-                                                const SnackBar(
-                                                  content: Text(
-                                                    'Please fill all TR amount boxes before continuing.',
-                                                  ),
-                                                ),
+                                              _showAppSnackBar(
+                                                'Please fill all TR amount boxes before continuing.',
                                               );
                                               return;
                                             }

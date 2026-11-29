@@ -1,5 +1,5 @@
 import 'dart:io';
-
+import 'package:token_taker/top_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:photo_view/photo_view.dart';
 import 'package:photo_view/photo_view_gallery.dart';
@@ -131,9 +131,7 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
       await ShareHelper.shareFiles([currentFile]);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Unable to share image: $e')));
+      TopSnack.show(context, 'Unable to share image: $e');
     }
   }
 
@@ -262,21 +260,15 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
     final files = _files.where((f) => _shareSel.contains(f.path)).toList();
     if (files.isEmpty) return;
 
-    final messenger = ScaffoldMessenger.of(context);
-
     try {
       await ShareHelper.shareFiles(
         files,
         onNotice: (m) {
-          messenger
-            ..hideCurrentSnackBar()
-            ..showSnackBar(SnackBar(content: Text(m)));
+          if (mounted) TopSnack.show(context, m);
         },
       );
     } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('Unable to share receipts: $e')),
-      );
+      if (mounted) TopSnack.show(context, 'Unable to share receipts: $e');
     }
 
     if (mounted) _closePanel();
@@ -286,18 +278,6 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
     if (_files.isEmpty) return;
 
     _toggleShareSel(_files[_currentIndex]);
-  }
-
-  void _toggleZoom() {
-    final controller = _scaleControllers[_currentIndex];
-
-    setState(() {
-      if (controller.scaleState.isScaleStateZooming) {
-        controller.scaleState = PhotoViewScaleState.initial;
-      } else {
-        controller.scaleState = PhotoViewScaleState.zoomedIn;
-      }
-    });
   }
 
   /// Removes the current image from this viewer after it was
@@ -312,10 +292,7 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
       removedController.dispose();
     });
 
-    final messenger = ScaffoldMessenger.of(context);
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    TopSnack.show(context, message);
 
     if (_files.isEmpty) {
       Navigator.pop(context, true);
@@ -340,9 +317,7 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
       _removeCurrentFromList('Restored.');
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Could not restore.')));
+      TopSnack.show(context, 'Could not restore.');
     }
   }
 
@@ -402,9 +377,7 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
     if (!mounted) return;
 
     if (removedPaths.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not delete receipts.')),
-      );
+      TopSnack.show(context, 'Could not delete receipts.');
       return;
     }
 
@@ -456,14 +429,11 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
       oldController.dispose();
     });
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          permanently
-              ? 'Deleted ${removedPaths.length} receipt(s) permanently.'
-              : 'Moved ${removedPaths.length} receipt(s) to Trash.',
-        ),
-      ),
+    TopSnack.show(
+      context,
+      permanently
+          ? 'Deleted ${removedPaths.length} receipt(s) permanently.'
+          : 'Moved ${removedPaths.length} receipt(s) to Trash.',
     );
   }
 
@@ -473,17 +443,16 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
     required String label,
     required Color color,
   }) {
-    return Expanded(
-      child: SizedBox(
-        height: 52,
-        child: ElevatedButton.icon(
-          onPressed: onPressed,
-          icon: Icon(icon),
-          label: Text(label),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: color,
-            foregroundColor: Colors.white,
-          ),
+    return SizedBox(
+      width: double.infinity,
+      height: 52,
+      child: ElevatedButton.icon(
+        onPressed: onPressed,
+        icon: Icon(icon),
+        label: Text(label),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: color,
+          foregroundColor: Colors.white,
         ),
       ),
     );
@@ -569,15 +538,34 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
         child: Scaffold(
           appBar: AppBar(
             title: Text(
-              '${widget.isTrash ? 'Trash' : 'Token'} '
-              '${_files.length - _currentIndex}/${_files.length}',
+              _panelOpen
+                  ? '$_shareCount selected'
+                  : '${widget.isTrash ? 'Trash' : 'Token'} '
+                      '${_files.length - _currentIndex}/${_files.length}',
             ),
             actions: [
-              IconButton(
-                tooltip: 'Toggle zoom',
-                icon: const Icon(Icons.zoom_in),
-                onPressed: _toggleZoom,
-              ),
+              if (_panelOpen)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: TextButton.icon(
+                    onPressed: _shareCount == 0 ? null : _handleDeleteSelected,
+                    icon: Icon(
+                      widget.isTrash ? Icons.delete_forever : Icons.delete,
+                      size: 20,
+                    ),
+                    label: Text(
+                      '($_shareCount)',
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.red,
+                      disabledForegroundColor: Colors.grey,
+                    ),
+                  ),
+                ),
             ],
           ),
           body: Stack(
@@ -643,43 +631,22 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
           bottomNavigationBar: SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              child: Row(
-                children:
-                    widget.isTrash
-                        ? [
-                          _bottomButton(
-                            onPressed: _restore,
-                            icon: Icons.restore,
-                            label: 'Restore',
-                            color: Colors.blue,
-                          ),
-                          const SizedBox(width: 10),
-                          _bottomButton(
-                            onPressed: _handleDeleteSelected,
-                            icon: Icons.delete_forever,
-                            label:
-                                'Delete forever (${_panelOpen ? _shareCount : 1})',
-                            color: Colors.red,
-                          ),
-                        ]
-                        : [
-                          _bottomButton(
-                            onPressed: _handleDeleteSelected,
-                            icon: Icons.delete,
-                            label: 'Delete (${_panelOpen ? _shareCount : 1})',
-                            color: Colors.red,
-                          ),
-                          if (widget.onShare != null) ...[
-                            const SizedBox(width: 10),
-                            _bottomButton(
-                              onPressed: _handleShare,
-                              icon: Icons.share,
-                              label: 'Share (${_panelOpen ? _shareCount : 1})',
-                              color: const Color(0xFF25D366),
-                            ),
-                          ],
-                        ],
-              ),
+              child:
+                  widget.isTrash
+                      ? _bottomButton(
+                        onPressed: _restore,
+                        icon: Icons.restore,
+                        label: 'Restore',
+                        color: Colors.blue,
+                      )
+                      : widget.onShare != null
+                      ? _bottomButton(
+                        onPressed: _handleShare,
+                        icon: Icons.share,
+                        label: 'Share (${_panelOpen ? _shareCount : 1})',
+                        color: const Color(0xFF25D366),
+                      )
+                      : const SizedBox.shrink(),
             ),
           ),
         ),

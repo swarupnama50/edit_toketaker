@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:token_taker/receipt_viewer_screen.dart';
 import 'package:token_taker/receipttotal_calculate_sharehelper.dart';
 import 'package:token_taker/saved_tokens.dart';
+import 'package:token_taker/top_snack.dart';
 
 class SecondScreen extends StatefulWidget {
   final List<Map<String, String>> data;
@@ -312,33 +313,7 @@ class _SecondScreenState extends State<SecondScreen> {
   // SORT DATA
 
   List<Map<String, String>> getSortedData() {
-    final normal = <Map<String, String>>[];
-    final he = <Map<String, String>>[];
-    final v = <Map<String, String>>[];
-
-    for (final item in widget.data) {
-      final numText = item['num'] ?? '';
-
-      final isSingleWithHE =
-          (numText.length == 2 &&
-              int.tryParse(numText[0]) != null &&
-              (numText[1] == 'H' || numText[1] == 'E')) ||
-          numText == 'AP' ||
-          numText == 'HP';
-
-      final isDoubleWithV =
-          numText.length == 3 && RegExp(r'^[0-9]{2}V$').hasMatch(numText);
-
-      if (isDoubleWithV) {
-        v.add(item);
-      } else if (isSingleWithHE) {
-        he.add(item);
-      } else {
-        normal.add(item);
-      }
-    }
-
-    return [...normal, ...he, ...v];
+    return List<Map<String, String>>.from(widget.data);
   }
 
   // DISPLAY VALUES
@@ -519,37 +494,50 @@ class _SecondScreenState extends State<SecondScreen> {
   void _showMessage(String message, {VoidCallback? onView}) {
     if (!mounted) return;
 
+    // Normal messages go to the top.
+    if (onView == null) {
+      TopSnack.show(context, message);
+      return;
+    }
+
+    // "Image saved" message with View stays at the bottom.
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
 
     messenger.showSnackBar(
       SnackBar(
-        content: Row(
-          children: [
-            Expanded(child: Text(message)),
-            if (onView != null) ...[
-              const SizedBox(width: 8),
-              TextButton(
-                onPressed: () {
-                  messenger.hideCurrentSnackBar();
-                  onView();
-                },
-                child: const Text(
-                  'View',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
         duration: const Duration(seconds: 5),
         behavior: SnackBarBehavior.floating,
-
-        // Keep SnackBar above the bottom navigation bar.
-        margin: const EdgeInsets.fromLTRB(12, 0, 12, 100),
+        margin: const EdgeInsets.fromLTRB(50, 0, 50, 100),
+        padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+        content: Row(
+          children: [
+            Expanded(
+              child: Text(message, style: const TextStyle(fontSize: 13)),
+            ),
+            const SizedBox(width: 8),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF2878D0),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                minimumSize: const Size(76, 42),
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () {
+                messenger.hideCurrentSnackBar();
+                onView();
+              },
+              child: const Text(
+                'View',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

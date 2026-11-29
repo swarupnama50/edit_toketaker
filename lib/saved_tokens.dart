@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
-
+import 'package:token_taker/top_snack.dart';
 import 'package:flutter/services.dart';
 import 'package:token_taker/receipt_viewer_screen.dart';
 import 'package:token_taker/receipttotal_calculate_sharehelper.dart';
@@ -57,6 +57,25 @@ class ReceiptStorage {
     }
   }
 
+  /// True if the receipt was saved before yesterday.
+  static bool isOld(File file) {
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    return file.lastModifiedSync().isBefore(yesterday);
+  }
+
+  /// Moves every receipt older than yesterday to Trash.
+  static Future<void> trashOld() async {
+    final files = await listJpgs(await receiptsDir());
+    for (final file in files) {
+      try {
+        if (isOld(file)) await moveToTrash(file);
+      } catch (_) {
+        // Leave it in place if it can't be moved.
+      }
+    }
+  }
+
   static Future<void> moveToTrash(File file) async =>
       move(file, await trashDir());
 
@@ -107,10 +126,11 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
   @override
   void initState() {
     super.initState();
-    _receipts = List<File>.from(widget.receipts);
+    // Hide old receipts right away, then move them to Trash.
+    _receipts = widget.receipts.where((f) => !ReceiptStorage.isOld(f)).toList();
     _sort(_receipts);
     _loadTotals();
-    _loadTrash();
+    _reloadSaved().then((_) => _loadTrash());
   }
 
   @override
@@ -223,6 +243,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
   }
 
   Future<void> _reloadSaved() async {
+    await ReceiptStorage.trashOld();
     final files = await ReceiptStorage.listJpgs(
       await ReceiptStorage.receiptsDir(),
     );
@@ -264,9 +285,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
 
   void _showSnack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    TopSnack.show(context, message);
   }
 
   // ---------- SELECTION ----------
