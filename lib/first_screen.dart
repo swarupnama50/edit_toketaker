@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:token_taker/receipttotal_calculate_sharehelper.dart';
+
 import 'package:token_taker/saved_tokens.dart';
 import 'package:token_taker/second_screen.dart';
 import 'dart:io';
@@ -12,6 +12,9 @@ import 'package:token_taker/payment_dialog.dart';
 import 'package:token_taker/values_screen.dart';
 import 'package:token_taker/keyboard.dart';
 import 'package:token_taker/top_snack.dart';
+import 'package:token_taker/settings_screen.dart';
+import 'package:token_taker/iguideanimation.dart';
+import 'package:token_taker/pastetokendata.dart';
 
 class FirstScreen extends StatefulWidget {
   const FirstScreen({super.key});
@@ -31,26 +34,15 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   static const Color _pageColor = Color(0xFFF5F6F8);
   static const Color _primaryColor = Color(0xFF2878D0);
   static const Color _borderColor = Color(0xFFD5D9E0);
-  static const String _saveToDeviceGalleryKey = 'save_to_device_gallery';
+
   static const String _uGuideShownKey = 'u_guide_shown';
-  static const String _autoTrEnabledKey = 'auto_tr_enabled';
-  static const String _autoTrHourKey = 'auto_tr_hour';
-  static const String _autoTrMinuteKey = 'auto_tr_minute';
-  static const String _autoTrLastOnKey = 'auto_tr_last_on_date';
-  static const String _autoTrPendingOffKey = 'auto_tr_pending_off';
-  static const bool _autoTrDefaultEnabled = true;
-  static const int _autoTrDefaultHour = 17;
-  static const int _autoTrDefaultMinute = 45;
-  static const String _keepNameOnClearKey = 'keep_name_on_clear';
 
   // ===== In-app keyboard (NEW) =====
-  static const String _customKeyboardKey = 'use_custom_keyboard';
+
   bool _useCustomKeyboard = true; // default ON
   final ValueNotifier<bool> _customKbVisible = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _kbAmountMode = ValueNotifier<bool>(false);
 
-  // TR mode is switched off automatically at 7:00 PM.
-  static const int _autoTrEndMinutes = 19 * 60;
   Timer? _autoTrTimer;
   String _todayKey() {
     final n = DateTime.now();
@@ -87,35 +79,40 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (!(prefs.getBool(_autoTrEnabledKey) ?? _autoTrDefaultEnabled)) return;
+      final autoTrOn =
+          prefs.getBool(SettingsKeys.autoTrEnabled) ??
+          SettingsKeys.autoTrDefaultEnabled;
+      if (!autoTrOn) {
+        return;
+      }
 
       final startMinutes =
-          (prefs.getInt(_autoTrHourKey) ?? _autoTrDefaultHour) * 60 +
-          (prefs.getInt(_autoTrMinuteKey) ?? _autoTrDefaultMinute);
+          (prefs.getInt(SettingsKeys.autoTrHour) ??
+                  SettingsKeys.autoTrDefaultHour) *
+              60 +
+          (prefs.getInt(SettingsKeys.autoTrMinute) ??
+              SettingsKeys.autoTrDefaultMinute);
 
       final now = DateTime.now();
       final nowMinutes = now.hour * 60 + now.minute;
       final today = _todayKey();
 
-      final lastOn = prefs.getString(_autoTrLastOnKey);
-      final pendingOff = prefs.getBool(_autoTrPendingOffKey) ?? false;
+      final lastOn = prefs.getString(SettingsKeys.autoTrLastOn);
+      final pendingOff = prefs.getBool(SettingsKeys.autoTrPendingOff) ?? false;
 
-      // 1. Turn TR off at 7 PM (also covers the app being closed overnight).
-      if (pendingOff && (nowMinutes >= _autoTrEndMinutes || lastOn != today)) {
-        await prefs.setBool(_autoTrPendingOffKey, false);
-
+      if (pendingOff &&
+          (nowMinutes >= SettingsKeys.autoTrEndMinutes || lastOn != today)) {
+        await prefs.setBool(SettingsKeys.autoTrPendingOff, false);
         if (isTRMode) {
           await _setModeAutomatically(false, 'TR mode turned off (FR, SR)');
         }
       }
 
-      // 2. Turn TR on once per day when the start time is reached.
       if (nowMinutes >= startMinutes &&
-          nowMinutes < _autoTrEndMinutes &&
+          nowMinutes < SettingsKeys.autoTrEndMinutes &&
           lastOn != today) {
-        await prefs.setString(_autoTrLastOnKey, today);
-        await prefs.setBool(_autoTrPendingOffKey, true);
-
+        await prefs.setString(SettingsKeys.autoTrLastOn, today);
+        await prefs.setBool(SettingsKeys.autoTrPendingOff, true);
         if (!isTRMode) {
           await _setModeAutomatically(true, 'TR mode turned on');
         }
@@ -124,10 +121,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       _checkingAutoTr = false;
     }
   }
-
-  // 0 = app only, 1 = device gallery only, 2 = both
-  int _saveDestination = 2;
-  static const String _saveDestinationKey = 'save_destination';
 
   bool _restoringWorkingState = false;
 
@@ -771,527 +764,21 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   }
 
   Future<void> showSettingsDialog() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    bool autoTrEnabled =
-        prefs.getBool(_autoTrEnabledKey) ?? _autoTrDefaultEnabled;
-    bool keepNameOnClear = prefs.getBool(_keepNameOnClearKey) ?? true;
-
-    TimeOfDay autoTrTime = TimeOfDay(
-      hour: prefs.getInt(_autoTrHourKey) ?? _autoTrDefaultHour,
-      minute: prefs.getInt(_autoTrMinuteKey) ?? _autoTrDefaultMinute,
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder:
+            (_) => SettingsScreen(
+              appKeyboard: _useCustomKeyboard,
+              onAppKeyboardChanged: (value) {
+                setState(() => _useCustomKeyboard = value);
+                _updateCustomKeyboardVisibility();
+              },
+              onAutoTrChanged: _checkAutoTrSchedule,
+              showMessage: _showAppSnackBar,
+            ),
+      ),
     );
-
-    // Use the saved choice; older versions stored a true/false switch.
-    final savedDestination =
-        prefs.getInt(_saveDestinationKey) ??
-        ((prefs.getBool(_saveToDeviceGalleryKey) ?? true) ? 2 : 0);
-
-    if (!mounted) return;
-
-    setState(() {
-      _saveDestination = savedDestination;
-    });
-
-    int shareMode =
-        prefs.getInt(ShareHelper.modeKey) ?? ShareHelper.defaultMode;
-    bool shareWithCaption =
-        prefs.getBool(ShareHelper.captionKey) ?? ShareHelper.defaultCaption;
-    bool appKeyboard = _useCustomKeyboard; // NEW
-
-    // Keep only the last 10 digits (older saves may include 91).
-    String initialNumber = (prefs.getString(ShareHelper.numberKey) ?? '')
-        .replaceAll(RegExp(r'\D'), '');
-    if (initialNumber.length > 10) {
-      initialNumber = initialNumber.substring(initialNumber.length - 10);
-    }
-
-    final shareNumberController = TextEditingController(text: initialNumber);
-    String savedNumber = initialNumber;
-    final settingsScroll = ScrollController();
-
-    bool saveOpen = false;
-    bool shareOpen = false;
-
-    const saveOptions = [
-      (0, 'App only', 'Only in the Saved Tokens screen'),
-      (1, 'Device Gallery only', 'Only in your phone gallery'),
-      (2, 'App and Device Gallery', 'Save in both places'),
-    ];
-
-    const shareOptions = [
-      (0, 'Send to a WhatsApp number', 'Opens that chat, ready to send'),
-      (1, 'Open WhatsApp', 'Choose the person inside WhatsApp'),
-      (2, 'Normal share', 'Choose any app'),
-    ];
-
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            // Closed dropdown header showing the current choice.
-            Widget dropdownHeader({
-              required String title,
-              required String current,
-              required bool open,
-              required VoidCallback onTap,
-            }) {
-              return InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: onTap,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    border: Border.all(
-                      color: open ? _primaryColor : _borderColor,
-                      width: open ? 1.5 : 1,
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              title,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Color(0xFF687282),
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              current,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(
-                        open ? Icons.arrow_drop_up : Icons.arrow_drop_down,
-                        color: _primaryColor,
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }
-
-            // One option row inside an open dropdown.
-            Widget optionTile({
-              required String title,
-              required String subtitle,
-              required bool selected,
-              required VoidCallback onTap,
-            }) {
-              return ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                dense: true,
-                title: Text(title),
-                subtitle: Text(subtitle, style: const TextStyle(fontSize: 12)),
-                trailing: Icon(
-                  selected
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_unchecked,
-                  color: selected ? _primaryColor : Colors.grey,
-                ),
-                onTap: onTap,
-              );
-            }
-
-            final saveCurrent =
-                saveOptions.firstWhere((o) => o.$1 == _saveDestination).$2;
-            final shareCurrent =
-                shareOptions.firstWhere((o) => o.$1 == shareMode).$2;
-
-            final numberComplete = shareNumberController.text.length == 10;
-            final numberSaved =
-                numberComplete && shareNumberController.text == savedNumber;
-
-            return AlertDialog(
-              title: const Row(
-                children: [
-                  Icon(Icons.settings_outlined, color: _primaryColor),
-                  SizedBox(width: 8),
-                  Text('Settings'),
-                ],
-              ),
-              content: SingleChildScrollView(
-                controller: settingsScroll,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // ---------- SAVE IMAGE TO ----------
-                    dropdownHeader(
-                      title: 'Save image to',
-                      current: saveCurrent,
-                      open: saveOpen,
-                      onTap:
-                          () => setDialogState(() {
-                            saveOpen = !saveOpen;
-                            shareOpen = false;
-                          }),
-                    ),
-                    if (saveOpen)
-                      Container(
-                        margin: const EdgeInsets.only(top: 4),
-                        decoration: BoxDecoration(
-                          border: Border.all(color: _borderColor),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Column(
-                          children: [
-                            for (final option in saveOptions)
-                              optionTile(
-                                title: option.$2,
-                                subtitle: option.$3,
-                                selected: _saveDestination == option.$1,
-                                onTap: () async {
-                                  setDialogState(() {
-                                    _saveDestination = option.$1;
-                                    saveOpen = false;
-                                  });
-                                  setState(() => _saveDestination = option.$1);
-                                  await prefs.setInt(
-                                    _saveDestinationKey,
-                                    option.$1,
-                                  );
-                                },
-                              ),
-                          ],
-                        ),
-                      ),
-
-                    const SizedBox(height: 14),
-
-                    // ---------- WHEN SHARE IS TAPPED ----------
-                    dropdownHeader(
-                      title: 'When Share is tapped',
-                      current: shareCurrent,
-                      open: shareOpen,
-                      onTap:
-                          () => setDialogState(() {
-                            shareOpen = !shareOpen;
-                            saveOpen = false;
-                          }),
-                    ),
-                    if (shareOpen)
-                      Container(
-                        margin: const EdgeInsets.only(top: 4),
-                        decoration: BoxDecoration(
-                          border: Border.all(color: _borderColor),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Column(
-                          children: [
-                            for (final option in shareOptions) ...[
-                              optionTile(
-                                title: option.$2,
-                                subtitle: option.$3,
-                                selected: shareMode == option.$1,
-                                onTap: () async {
-                                  setDialogState(() {
-                                    shareMode = option.$1;
-                                    // Keep the list open for option 0 so the
-                                    // number can be typed right below it.
-                                    if (option.$1 != 0) shareOpen = false;
-                                  });
-                                  await prefs.setInt(
-                                    ShareHelper.modeKey,
-                                    option.$1,
-                                  );
-                                },
-                              ),
-
-                              // WhatsApp number box + Save button,
-                              // right below "Send to a WhatsApp number".
-                              if (option.$1 == 0 && shareMode == 0)
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    8,
-                                    0,
-                                    8,
-                                    8,
-                                  ),
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Expanded(
-                                        child: TextField(
-                                          controller: shareNumberController,
-                                          keyboardType: TextInputType.phone,
-                                          inputFormatters: [
-                                            FilteringTextInputFormatter
-                                                .digitsOnly,
-                                            LengthLimitingTextInputFormatter(
-                                              10,
-                                            ),
-                                          ],
-                                          decoration: const InputDecoration(
-                                            labelText: 'Enter WhatsApp No.',
-
-                                            prefixText: '+91 ',
-                                            helperText: '10 digits only',
-                                            border: OutlineInputBorder(),
-                                            isDense: true,
-                                          ),
-                                          onChanged:
-                                              (_) => setDialogState(() {}),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 2),
-                                        child: ElevatedButton(
-                                          onPressed:
-                                              (numberComplete && !numberSaved)
-                                                  ? () async {
-                                                    final value =
-                                                        shareNumberController
-                                                            .text;
-                                                    await prefs.setString(
-                                                      ShareHelper.numberKey,
-                                                      value,
-                                                    );
-                                                    setDialogState(
-                                                      () => savedNumber = value,
-                                                    );
-                                                  }
-                                                  : null,
-                                          child: Text(
-                                            numberSaved ? 'Saved' : 'Save',
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                          ],
-                        ),
-                      ),
-
-                    const Divider(height: 28),
-                    // ---------- APP KEYBOARD (NEW) ----------
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'App keyboard',
-                        style: TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: const Text(
-                        'Use the built-in keyboard for Num and amount boxes. '
-                        'Turn off to use the device keyboard.',
-                      ),
-                      value: appKeyboard,
-                      activeTrackColor: _primaryColor,
-                      onChanged: (value) async {
-                        setDialogState(() => appKeyboard = value);
-                        setState(() => _useCustomKeyboard = value);
-                        _updateCustomKeyboardVisibility();
-                        await prefs.setBool(_customKeyboardKey, value);
-                      },
-                    ),
-                    const Divider(height: 28),
-                    // ---------- SHARE WITH CAPTION ----------
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Share with caption',
-                        style: TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: const Text(
-                        'Include receipt captions when sharing images.',
-                      ),
-                      value: shareWithCaption,
-                      activeTrackColor: _primaryColor,
-                      onChanged: (value) async {
-                        setDialogState(() {
-                          shareWithCaption = value;
-                        });
-
-                        await prefs.setBool(ShareHelper.captionKey, value);
-                      },
-                    ),
-                    const Divider(height: 28),
-                    // ---------- AUTO TR MODE ----------
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Auto TR mode',
-                        style: TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: const Text(
-                        'Switch to TR mode daily at the set time. '
-                        'It turns off automatically at 7:00 PM.',
-                      ),
-                      value: autoTrEnabled,
-                      activeTrackColor: _primaryColor,
-                      onChanged: (value) async {
-                        setDialogState(() {
-                          autoTrEnabled = value;
-                        });
-
-                        // Scroll down so the time option is visible.
-                        if (value) {
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (settingsScroll.hasClients) {
-                              settingsScroll.animateTo(
-                                settingsScroll.position.maxScrollExtent,
-                                duration: const Duration(milliseconds: 250),
-                                curve: Curves.easeOut,
-                              );
-                            }
-                          });
-                        }
-
-                        await prefs.setBool(_autoTrEnabledKey, value);
-
-                        if (value) {
-                          // Allow it to apply today if we're inside the window.
-                          await prefs.remove(_autoTrLastOnKey);
-                          await _checkAutoTrSchedule();
-                        } else {
-                          await prefs.setBool(_autoTrPendingOffKey, false);
-                        }
-                      },
-                    ),
-
-                    if (autoTrEnabled)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(
-                          Icons.access_time,
-                          color: _primaryColor,
-                        ),
-                        title: const Text('TR mode starts at'),
-                        subtitle: const Text('Ends daily at 7:00 PM'),
-                        trailing: Text(
-                          autoTrTime.format(context),
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: _primaryColor,
-                          ),
-                        ),
-                        onTap: () async {
-                          final picked = await showTimePicker(
-                            context: dialogContext,
-                            initialTime: autoTrTime,
-                            helpText: 'TR mode start time (before 7:00 PM)',
-                            initialEntryMode: TimePickerEntryMode.input,
-                            builder: (context, child) {
-                              return Theme(
-                                data: Theme.of(context).copyWith(
-                                  colorScheme: Theme.of(context).colorScheme
-                                      .copyWith(primary: _primaryColor),
-                                  timePickerTheme: TimePickerThemeData(
-                                    // Selected AM/PM gets a blue background.
-                                    dayPeriodColor:
-                                        WidgetStateColor.resolveWith(
-                                          (states) =>
-                                              states.contains(
-                                                    WidgetState.selected,
-                                                  )
-                                                  ? _primaryColor
-                                                  : Colors.transparent,
-                                        ),
-                                    // Selected AM/PM text is white, the other is gray.
-                                    dayPeriodTextColor:
-                                        WidgetStateColor.resolveWith(
-                                          (states) =>
-                                              states.contains(
-                                                    WidgetState.selected,
-                                                  )
-                                                  ? Colors.white
-                                                  : Colors.grey.shade600,
-                                        ),
-                                    dayPeriodBorderSide: const BorderSide(
-                                      color: _borderColor,
-                                    ),
-                                  ),
-                                ),
-                                child: child!,
-                              );
-                            },
-                          );
-
-                          if (picked == null) return;
-
-                          if (picked.hour * 60 + picked.minute >=
-                              _autoTrEndMinutes) {
-                            if (!mounted) return;
-                            _showAppSnackBar(
-                              'Please choose a time before 7:00 PM',
-                            );
-                            return;
-                          }
-
-                          setDialogState(() {
-                            autoTrTime = picked;
-                          });
-
-                          await prefs.setInt(_autoTrHourKey, picked.hour);
-                          await prefs.setInt(_autoTrMinuteKey, picked.minute);
-
-                          // Re-apply today if the new time is already inside the window.
-                          await prefs.remove(_autoTrLastOnKey);
-                          await _checkAutoTrSchedule();
-                        },
-                      ),
-                    const Divider(height: 28),
-                    // ---------- KEEP NAME WHEN CLEARING ----------
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Keep name when clearing',
-                        style: TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: const Text(
-                        'Keep the name when using Clear All.',
-                      ),
-                      value: keepNameOnClear,
-                      activeTrackColor: _primaryColor,
-                      onChanged: (value) async {
-                        setDialogState(() {
-                          keepNameOnClear = value;
-                        });
-
-                        await prefs.setBool(_keepNameOnClearKey, value);
-                      },
-                    ),
-
-                    const Divider(height: 28),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('Close'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-
-    // Dispose after the dialog's closing animation has finished.
-    Future.delayed(const Duration(milliseconds: 400), () {
-      shareNumberController.dispose();
-      settingsScroll.dispose();
-    });
   }
 
   void showHowToUseDialog() {
@@ -1417,7 +904,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _IGuideAnimation(showFr: !isTRMode),
+                IGuideAnimation(showFr: !isTRMode),
                 const SizedBox(height: 14),
                 const Text(
                   'Type 10i in an amount box. The app fills the blank '
@@ -1474,7 +961,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
               const SizedBox(height: 18),
 
               // Animated preview: typing 10i fills the boxes below.
-              _IGuideAnimation(showFr: !isTRMode),
+              IGuideAnimation(showFr: !isTRMode),
 
               const SizedBox(height: 16),
 
@@ -1717,7 +1204,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     }
   }
 
-  //===================Paste=========================
   Future<void> pasteTokenData() async {
     // Capture keyboard state before anything changes it.
     // (Also counts the in-app keyboard.)
@@ -1730,210 +1216,18 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
     if (rawText == null || rawText.trim().isEmpty) return;
 
-    // Remove WhatsApp headers such as:
-    //   [30/10, 1:52 pm] User Name (t):
-    //   [30/10/2026, 1:52:10 PM] Name:
-    //   30/10/2026, 1:52 pm - Name:
-    // Each header is replaced with a line break, so the message after it
-    // (e.g. "45=10") is kept, even when a header is glued to the previous
-    // line like "12-180[30/10, 1:52 pm] Name: Fr."
-    final whatsappHeader = RegExp(
-      r'\[\s*\d{1,2}[/.\-]\d{1,2}(?:[/.\-]\d{2,4})?,?\s*'
-      r'\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?\s*\]\s*[^:\n\]]*:'
-      r'|'
-      r'\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4},?\s*'
-      r'\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?\s*[-–]\s*[^:\n]*:',
-      caseSensitive: false,
-    );
-
-    final text = rawText.replaceAll(whatsappHeader, '\n');
-
-    if (text.trim().isEmpty) return;
-
-    final parsedRows = <Map<String, String>>[];
-
-    // Every symbol / space is ignored: we only keep runs of digits or letters.
-    final tokenPattern = RegExp(r'\d+|[A-Za-z]+');
-    final digitsOnly = RegExp(r'^\d+$');
-
-    for (final line in text.split(RegExp(r'\r?\n'))) {
-      final trimmed = line.trim();
-      if (trimmed.isEmpty) continue;
-
-      if (RegExp(
-        r'^(?:total|grand\s+total)\b',
-        caseSensitive: false,
-      ).hasMatch(trimmed)) {
-        continue;
-      }
-
-      final tokens =
-          tokenPattern
-              .allMatches(trimmed)
-              .map((m) => m.group(0)!.toUpperCase())
-              .toList();
-
-      if (tokens.isEmpty) continue;
-
-      // ---------- 1. Find the Num ----------
-      String num = '';
-      int next = 0; // index of the first token after the Num
-
-      final first = tokens[0];
-      String? compactAmount;
-
-      if (digitsOnly.hasMatch(first)) {
-        final hasNextLetters =
-            tokens.length > 1 && !digitsOnly.hasMatch(tokens[1]);
-
-        if (first.length == 2) {
-          // 45 / 45V / 45!V / 45!velu
-          num = first;
-          next = 1;
-          if (hasNextLetters && tokens[1].startsWith('V')) {
-            num += 'V';
-            next = 2;
-          }
-        } else if (first.length == 1) {
-          // 4E / 4!E / 4#H / 4 hoze
-          if (hasNextLetters &&
-              (tokens[1].startsWith('H') || tokens[1].startsWith('E'))) {
-            num = first + tokens[1][0];
-            next = 2;
-          } else {
-            continue;
-          }
-        } else if (first.length > 2) {
-          // Joined number and amount: 1510 = Num 15, Amount 10
-          final possibleNum = first.substring(0, 2);
-          final possibleAmount = first.substring(2);
-
-          final amount = int.tryParse(possibleAmount);
-
-          if (amount == null ||
-              amount < 1 ||
-              amount > 15000 ||
-              possibleAmount.startsWith('0')) {
-            continue;
-          }
-
-          num = possibleNum;
-          compactAmount = possibleAmount;
-          next = 1;
-        } else {
-          continue;
-        }
-      } else {
-        // AP / HP, also A!P and H-P, and spelled-out words such as
-        // "All Pair", "Aal par", "Alfair", "Half Pair", "Halfpair".
-        // Letters-only text, so the "i" amount trick etc. is not affected.
-        final allPair = RegExp(r'^A[AL]{0,3}[PF][AEI]{0,2}RS?$');
-        final halfPair = RegExp(r'^(?=.*[FP])H[AEL]{0,3}F?P?[AEI]{0,2}RS?$');
-
-        bool isAllPair(String s) => allPair.hasMatch(s);
-        bool isHalfPair(String s) => halfPair.hasMatch(s);
-
-        final second =
-            tokens.length > 1 && !digitsOnly.hasMatch(tokens[1])
-                ? tokens[1]
-                : '';
-
-        if (first.startsWith('AP') || first.startsWith('HP')) {
-          num = first.substring(0, 2);
-          next = 1;
-        } else if ((first == 'A' || first == 'H') &&
-            tokens.length > 1 &&
-            tokens[1].startsWith('P')) {
-          num = '${first}P';
-          next = 2;
-        } else if (isAllPair(first)) {
-          // "Alfair", "Allpair"
-          num = 'AP';
-          next = 1;
-        } else if (isHalfPair(first)) {
-          // "Halfpair"
-          num = 'HP';
-          next = 1;
-        } else if (second.isNotEmpty && isAllPair(first + second)) {
-          // "All Pair", "Aal par"
-          num = 'AP';
-          next = 2;
-        } else if (second.isNotEmpty && isHalfPair(first + second)) {
-          // "Half Pair"
-          num = 'HP';
-          next = 2;
-        } else {
-          continue;
-        }
-      }
-      // ---------- 2. Find the amounts ----------
-      String? frLabel, srLabel, trLabel;
-      final unlabelled = <String>[];
-
-      if (compactAmount != null) {
-        unlabelled.add(compactAmount);
-      }
-
-      String? pendingLabel;
-
-      for (int i = next; i < tokens.length; i++) {
-        final t = tokens[i];
-
-        if (digitsOnly.hasMatch(t)) {
-          final amount = int.tryParse(t);
-          final valid =
-              amount != null &&
-              amount >= 1 &&
-              amount <= 15000 &&
-              !t.startsWith('0');
-
-          if (valid) {
-            if (pendingLabel == 'FR') {
-              frLabel = t;
-            } else if (pendingLabel == 'SR') {
-              srLabel = t;
-            } else if (pendingLabel == 'TR') {
-              trLabel = t;
-            } else {
-              unlabelled.add(t);
-            }
-          }
-          pendingLabel = null;
-        } else {
-          // Words are ignored, except FR / SR / TR labels.
-          pendingLabel = (t == 'FR' || t == 'SR' || t == 'TR') ? t : null;
-        }
-      }
-
-      // ---------- 3. Assign FR / SR ----------
-      String fr = '';
-      String sr = '';
-
-      if (isTRMode) {
-        sr =
-            trLabel ??
-            srLabel ??
-            frLabel ??
-            (unlabelled.isNotEmpty ? unlabelled.last : '');
-      } else {
-        fr = frLabel ?? '';
-        sr = srLabel ?? '';
-
-        final rest = List<String>.from(unlabelled);
-        if (fr.isEmpty && rest.isNotEmpty) fr = rest.removeAt(0);
-        if (sr.isEmpty && rest.isNotEmpty) sr = rest.removeAt(0);
-      }
-
-      parsedRows.add({'num': num, 'fr': fr, 'sr': sr});
-
-      if (parsedRows.length >= 200) break;
-    }
+    final parsedRows = PasteTokenData.parse(rawText, isTRMode: isTRMode);
 
     if (parsedRows.isEmpty || !mounted) return;
 
     // If the list already has entries, ask before pasting more.
     if (numControllers.any((c) => c.text.trim().isNotEmpty)) {
-      final confirmed = await _confirmPasteSnackBar(parsedRows.length);
+      final confirmed = await PasteTokenData.confirm(
+        context,
+        parsedRows.length,
+        cancelFocus: _snackCancelFocus,
+        pasteFocus: _snackPasteFocus,
+      );
 
       if (!mounted) return;
 
@@ -1976,82 +1270,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
     // Keyboard open -> focus the last empty Num box. Closed -> stay closed.
     _restoreKeyboardAfterPaste(keyboardWasOpen, previousFocus, true);
-  }
-
-  Future<bool> _confirmPasteSnackBar(int rowCount) {
-    final completer = Completer<bool>();
-    final messenger = ScaffoldMessenger.of(context);
-
-    messenger.hideCurrentSnackBar();
-
-    final controller = messenger.showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 8),
-        behavior: SnackBarBehavior.floating,
-        // Bigger side margins = narrower snackbar.
-        margin: const EdgeInsets.fromLTRB(40, 0, 40, 100),
-        padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
-        content: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Add $rowCount ${rowCount == 1 ? 'row' : 'rows'} below?',
-                style: const TextStyle(fontSize: 13),
-              ),
-            ),
-            TextButton(
-              focusNode: _snackCancelFocus,
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                minimumSize: const Size(0, 32),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              onPressed: () {
-                if (!completer.isCompleted) completer.complete(false);
-                messenger.hideCurrentSnackBar();
-              },
-              child: const Text(
-                'Cancel',
-                style: TextStyle(color: Colors.white70, fontSize: 12),
-              ),
-            ),
-            const SizedBox(width: 4),
-            // Paste button: bigger and filled, so it stands out.
-            ElevatedButton(
-              focusNode: _snackPasteFocus,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF8AB8F0),
-                foregroundColor: Colors.black,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 10,
-                ),
-                minimumSize: const Size(80, 40),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              onPressed: () {
-                if (!completer.isCompleted) completer.complete(true);
-                messenger.hideCurrentSnackBar();
-              },
-              child: const Text(
-                'Paste',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    // Timeout or replaced by another snackbar counts as Cancel.
-    controller.closed.then((_) {
-      if (!completer.isCompleted) completer.complete(false);
-    });
-
-    return completer.future;
   }
 
   void _restoreKeyboardAfterPaste(
@@ -2290,7 +1508,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                         : ListView.separated(
                           shrinkWrap: true,
                           itemCount: sortedDrafts.length,
-                          separatorBuilder: (_, __) => const Divider(height: 1),
+                          separatorBuilder: (_, _) => const Divider(height: 1),
                           itemBuilder: (context, index) {
                             final draft = sortedDrafts[index];
                             final id = draft['id'] as String;
@@ -2445,7 +1663,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   Future<void> _loadMode() async {
     final prefs = await SharedPreferences.getInstance();
     final savedMode = prefs.getBool('isTRMode') ?? false;
-    _useCustomKeyboard = prefs.getBool(_customKeyboardKey) ?? true; // NEW
+    _useCustomKeyboard = prefs.getBool(SettingsKeys.customKeyboard) ?? true;
 
     if (!mounted) return;
 
@@ -2962,7 +2180,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     _workingSaveTimer?.cancel();
 
     final prefs = await SharedPreferences.getInstance();
-    final keepName = prefs.getBool(_keepNameOnClearKey) ?? true;
+    final keepName = prefs.getBool(SettingsKeys.keepNameOnClear) ?? true;
 
     if (!mounted) return;
 
@@ -3967,166 +3185,5 @@ class AmountInputFormatter extends TextInputFormatter {
     }
 
     return oldValue;
-  }
-}
-
-class _IGuideAnimation extends StatefulWidget {
-  final bool showFr;
-
-  const _IGuideAnimation({required this.showFr});
-
-  @override
-  State<_IGuideAnimation> createState() => _IGuideAnimationState();
-}
-
-class _IGuideAnimationState extends State<_IGuideAnimation> {
-  static const Color _primary = Color(0xFF2878D0);
-  static const Color _border = Color(0xFFD5D9E0);
-  static const Color _numFill = Color(0xFFE6F4FF);
-  static const Color _filledFlash = Color(0xFFE3F6E8);
-
-  static const List<String> _nums = ['10', '11', '12', '13'];
-
-  // Steps:
-  // 0 empty | 1 "1" | 2 "10" | 3 "10i"
-  // 4 row 2 filled | 5 row 3 filled | 6 row 4 filled
-  // 7-9 hold, then loop
-  static const int _totalSteps = 7;
-
-  Timer? _timer;
-  int _step = 0;
-
-  @override
-  void initState() {
-    super.initState();
-
-    _timer = Timer.periodic(const Duration(milliseconds: 400), (_) {
-      if (!mounted) return;
-      setState(() {
-        _step = (_step + 1) % _totalSteps;
-      });
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  // Text shown in the animated amount box of each row.
-  // Text shown in the animated amount box of each row.
-  String _amountFor(int row) {
-    if (row == 0) {
-      if (_step == 0) return '';
-      if (_step == 1) return '1';
-      if (_step == 2) return '10';
-      if (_step == 3) return '10i';
-      return '10'; // "i" disappears at the same moment the boxes fill
-    }
-
-    // Every box below fills at the same time, right after "10i".
-    return _step >= 4 ? '10' : '';
-  }
-
-  Widget _label(String text) {
-    return Expanded(
-      child: Center(
-        child: Text(
-          text,
-          style: const TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1,
-            color: Color(0xFF687282),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _box({
-    required String text,
-    bool isNum = false,
-    bool focused = false,
-    bool justFilled = false,
-  }) {
-    final hasI = text.endsWith('i');
-    final amount = hasI ? text.substring(0, text.length - 1) : text;
-
-    return Expanded(
-      child: AnimatedScale(
-        scale: justFilled ? 1.07 : 1.0,
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOutBack,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 250),
-          height: 38,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color:
-                isNum
-                    ? _numFill
-                    : justFilled
-                    ? _filledFlash
-                    : Colors.white,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: focused ? _primary : _border,
-              width: focused ? 1.7 : 1,
-            ),
-          ),
-          child: Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(text: amount),
-                if (hasI)
-                  const TextSpan(text: 'i', style: TextStyle(color: _primary)),
-              ],
-            ),
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isTyping = _step >= 1 && _step <= 3;
-
-    return Column(
-      children: [
-        Row(
-          children: [
-            _label('Num'),
-            const SizedBox(width: 5),
-            if (widget.showFr) ...[_label('FR'), const SizedBox(width: 5)],
-            _label(widget.showFr ? 'SR' : 'TR'),
-          ],
-        ),
-        const SizedBox(height: 6),
-        for (int row = 0; row < _nums.length; row++) ...[
-          Row(
-            children: [
-              _box(text: _nums[row], isNum: true),
-              const SizedBox(width: 5),
-
-              // The animated amount box is the first amount column:
-              // FR in FR/SR mode, TR in TR mode.
-              _box(
-                text: _amountFor(row),
-                focused: row == 0 && isTyping,
-                justFilled: row > 0 && _step == 4,
-              ),
-
-              // The second amount column (SR) stays empty in FR/SR mode.
-              if (widget.showFr) ...[const SizedBox(width: 5), _box(text: '')],
-            ],
-          ),
-          if (row != _nums.length - 1) const SizedBox(height: 6),
-        ],
-      ],
-    );
   }
 }

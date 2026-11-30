@@ -46,8 +46,8 @@ class _PaymentDialogState extends State<PaymentDialog> {
     setState(() => _saving = true);
 
     try {
-      var hasAccess = await Gal.hasAccess();
-      if (!hasAccess) hasAccess = await Gal.requestAccess();
+      var hasAccess = await Gal.hasPermission();
+      if (!hasAccess) hasAccess = await Gal.requestPermission();
 
       if (!hasAccess) {
         _setStatus('Gallery permission denied', error: true);
@@ -150,7 +150,7 @@ class _PaymentDialogState extends State<PaymentDialog> {
                   height: qrSize,
                   fit: BoxFit.contain,
                   errorBuilder:
-                      (_, __, ___) => SizedBox(
+                      (_, _, _) => SizedBox(
                         width: qrSize,
                         height: qrSize,
                         child: const Center(child: Text('QR image not found')),

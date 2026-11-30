@@ -629,8 +629,8 @@ class _SecondScreenState extends State<SecondScreen> {
       }
 
       // ---- Gallery (only, or both) ----
-      bool hasAccess = await Gal.hasAccess();
-      if (!hasAccess) hasAccess = await Gal.requestAccess();
+      bool hasAccess = await Gal.hasPermission();
+      if (!hasAccess) hasAccess = await Gal.requestPermission();
 
       if (!hasAccess) {
         await deleteTempIfNeeded();

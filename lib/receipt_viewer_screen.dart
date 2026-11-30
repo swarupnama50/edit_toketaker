@@ -5,6 +5,7 @@ import 'package:photo_view/photo_view.dart';
 import 'package:photo_view/photo_view_gallery.dart';
 import 'package:token_taker/receipttotal_calculate_sharehelper.dart';
 import 'package:token_taker/saved_tokens.dart';
+import 'package:token_taker/thermal_print_helper.dart';
 
 class ReceiptViewerScreen extends StatefulWidget {
   final List<File> files;
@@ -43,6 +44,7 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
 
   bool _panelOpen = false;
   final Set<String> _shareSel = {};
+  bool _printing = false;
 
   @override
   void initState() {
@@ -132,6 +134,53 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
     } catch (e) {
       if (!mounted) return;
       TopSnack.show(context, 'Unable to share image: $e');
+    }
+  }
+
+  Future<void> _handlePrint({bool choosePrinter = false}) async {
+    if (_files.isEmpty || _printing) return;
+
+    final selected =
+        _panelOpen
+            ? _files.where((f) => _shareSel.contains(f.path)).toList()
+            : [_files[_currentIndex]];
+    if (selected.isEmpty) return;
+
+    if (!ThermalPrinterService.isSupported) {
+      TopSnack.show(context, 'Printing is available on Android only.');
+      return;
+    }
+
+    setState(() => _printing = true);
+    try {
+      final btReady = await ThermalPrinterService.ensureBluetoothOn(
+        context,
+        notify: (m) {
+          if (mounted) TopSnack.show(context, m);
+        },
+      );
+      if (!btReady) return;
+
+      var config = await ThermalPrinterService.loadConfig();
+      if (config == null || choosePrinter) {
+        if (!mounted) return;
+        config = await ThermalPrinterService.pickPrinter(context);
+        if (config == null) return;
+      }
+
+      for (final file in selected) {
+        await ThermalPrinterService.printFile(file, config);
+      }
+      if (mounted) TopSnack.show(context, 'Printing successful.');
+    } catch (e) {
+      if (mounted) {
+        TopSnack.show(
+          context,
+          'Could not print: ${e.toString().replaceFirst('Exception: ', '')}',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _printing = false);
     }
   }
 
@@ -583,6 +632,21 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
                       '${_files.length - _currentIndex}/${_files.length}',
             ),
             actions: [
+              if (!widget.isTrash)
+                _printing
+                    ? const Padding(
+                      padding: EdgeInsets.all(14),
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                    : IconButton(
+                      tooltip: 'Print',
+                      icon: const Icon(Icons.print),
+                      onPressed: _handlePrint,
+                    ),
               if (_panelOpen)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
