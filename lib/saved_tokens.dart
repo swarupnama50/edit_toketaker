@@ -57,33 +57,73 @@ class ReceiptStorage {
     }
   }
 
-  /// True if the receipt was saved before yesterday.
+  /// True if the receipt belongs to a date before today.
   static bool isOld(File file) {
     final now = DateTime.now();
-    final yesterday = DateTime(now.year, now.month, now.day - 1);
-    return file.lastModifiedSync().isBefore(yesterday);
+    final today = DateTime(now.year, now.month, now.day);
+
+    final modified = file.lastModifiedSync();
+    final fileDate = DateTime(modified.year, modified.month, modified.day);
+
+    return fileDate.isBefore(today);
   }
 
-  /// Moves every receipt older than yesterday to Trash.
   static Future<void> trashOld() async {
     final files = await listJpgs(await receiptsDir());
+
     for (final file in files) {
       try {
-        if (isOld(file)) await moveToTrash(file);
+        final marker = File(
+          '${file.parent.path}/${ReceiptTotals.nameOf(file)}.restored',
+        );
+
+        if (await marker.exists()) continue;
+
+        if (isOld(file)) {
+          await moveToTrash(file);
+        }
       } catch (_) {
-        // Leave it in place if it can't be moved.
+        // Leave file in place if moving fails.
       }
     }
   }
 
-  static Future<void> moveToTrash(File file) async =>
-      move(file, await trashDir());
+  static Future<void> moveToTrash(File file) async {
+    final marker = File(
+      '${file.parent.path}/${ReceiptTotals.nameOf(file)}.restored',
+    );
 
-  static Future<void> restore(File file) async =>
-      move(file, await receiptsDir());
+    if (await marker.exists()) {
+      await marker.delete();
+    }
+
+    await move(file, await trashDir());
+  }
+
+  static Future<void> restore(File file) async {
+    final target = await receiptsDir();
+    await move(file, target);
+
+    // Mark this receipt as manually restored.
+    final marker = File(
+      '${target.path}/${ReceiptTotals.nameOf(file)}.restored',
+    );
+    await marker.create(recursive: true);
+  }
 
   static Future<void> deleteForever(File file) async {
-    if (await file.exists()) await file.delete();
+    final marker = File(
+      '${file.parent.path}/${ReceiptTotals.nameOf(file)}.restored',
+    );
+
+    if (await file.exists()) {
+      await file.delete();
+    }
+
+    if (await marker.exists()) {
+      await marker.delete();
+    }
+
     await ReceiptTotals.removeAll([ReceiptTotals.nameOf(file)]);
   }
 }
@@ -126,11 +166,16 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
   @override
   void initState() {
     super.initState();
-    // Hide old receipts right away, then move them to Trash.
+
     _receipts = widget.receipts.where((f) => !ReceiptStorage.isOld(f)).toList();
+
     _sort(_receipts);
+
     _loadTotals();
-    _reloadSaved().then((_) => _loadTrash());
+
+    _reloadSaved().then((_) {
+      if (mounted) _loadTrash();
+    });
   }
 
   @override

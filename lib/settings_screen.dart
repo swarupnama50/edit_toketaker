@@ -24,6 +24,15 @@ class SettingsKeys {
   static const int autoTrEndMinutes = 19 * 60;
 }
 
+/// One choice shown in a popup sheet.
+class _Choice {
+  final int value;
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  const _Choice(this.value, this.title, this.subtitle, this.icon);
+}
+
 class SettingsScreen extends StatefulWidget {
   final bool appKeyboard;
   final ValueChanged<bool> onAppKeyboardChanged;
@@ -44,18 +53,46 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   static const Color _primaryColor = Color(0xFF2878D0);
+  static const Color _primarySoft = Color(0xFFE6F0FB);
   static const Color _borderColor = Color(0xFFD5D9E0);
+  static const Color _pageColor = Color(0xFFF4F6F9);
+  static const Color _mutedText = Color(0xFF687282);
 
-  static const _saveOptions = [
-    (0, 'App only', 'Only in the Saved Tokens screen'),
-    (1, 'Device Gallery only', 'Only in your phone gallery'),
-    (2, 'App and Device Gallery', 'Save in both places'),
+  static const _saveChoices = [
+    _Choice(
+      0,
+      'App only',
+      'Only in the Saved Tokens screen',
+      Icons.phone_android,
+    ),
+    _Choice(
+      1,
+      'Device Gallery only',
+      'Only in your phone gallery',
+      Icons.photo_library_outlined,
+    ),
+    _Choice(
+      2,
+      'App and Device Gallery',
+      'Save in both places',
+      Icons.collections_outlined,
+    ),
   ];
 
-  static const _shareOptions = [
-    (0, 'Send to a WhatsApp number', 'Opens that chat, ready to send'),
-    (1, 'Open WhatsApp', 'Choose the person inside WhatsApp'),
-    (2, 'Normal share', 'Choose any app'),
+  static const _shareChoices = [
+    _Choice(
+      0,
+      'Send to a WhatsApp number',
+      'Opens that chat, ready to send',
+      Icons.chat_outlined,
+    ),
+    _Choice(
+      1,
+      'Open WhatsApp',
+      'Choose the person inside WhatsApp',
+      Icons.open_in_new,
+    ),
+    _Choice(2, 'Normal share', 'Choose any app', Icons.share_outlined),
   ];
 
   late SharedPreferences _prefs;
@@ -136,56 +173,282 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
-  // ---------- helpers ----------
+  // ---------- reusable UI pieces ----------
 
-  Widget _sectionTitle(String text) {
+  /// A titled card. Each group of settings lives in its own card.
+  Widget _card({
+    required IconData icon,
+    required String title,
+    required List<Widget> children,
+  }) {
+    // Put thin dividers between the rows.
+    final rows = <Widget>[];
+    for (var i = 0; i < children.length; i++) {
+      if (i > 0) {
+        rows.add(const Divider(height: 1, indent: 66, color: _borderColor));
+      }
+      rows.add(children[i]);
+    }
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
-      child: Text(
-        text.toUpperCase(),
-        style: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 1,
-          color: Color(0xFF687282),
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border.all(color: _borderColor),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                child: Row(
+                  children: [
+                    Icon(icon, size: 18, color: _primaryColor),
+                    const SizedBox(width: 8),
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF1F2933),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, color: _borderColor),
+              ...rows,
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _radioTile({
+  Widget _leadingIcon(IconData icon) {
+    return Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        color: _primarySoft,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(icon, color: _primaryColor, size: 22),
+    );
+  }
+
+  /// Row that shows the current value and opens a popup when tapped.
+  Widget _valueTile({
+    required IconData icon,
     required String title,
-    required String subtitle,
-    required bool selected,
+    required String value,
     required VoidCallback onTap,
+    bool highlightValue = false,
   }) {
     return ListTile(
-      title: Text(title),
-      subtitle: Text(subtitle, style: const TextStyle(fontSize: 12)),
-      trailing: Icon(
-        selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-        color: selected ? _primaryColor : Colors.grey,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      leading: _leadingIcon(icon),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: Text(
+          value,
+          style: TextStyle(
+            fontSize: 13,
+            color: highlightValue ? _primaryColor : _mutedText,
+            fontWeight: highlightValue ? FontWeight.w600 : FontWeight.normal,
+          ),
+        ),
       ),
+      trailing: const Icon(Icons.chevron_right, color: Colors.grey),
       onTap: onTap,
     );
   }
 
   Widget _switchTile({
+    required IconData icon,
     required String title,
     required String subtitle,
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
     return SwitchListTile(
+      contentPadding: const EdgeInsets.fromLTRB(16, 2, 12, 2),
+      secondary: _leadingIcon(icon),
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-      subtitle: Text(subtitle),
+      subtitle: Text(
+        subtitle,
+        style: const TextStyle(fontSize: 13, color: _mutedText),
+      ),
       value: value,
       activeTrackColor: _primaryColor,
       onChanged: onChanged,
     );
   }
 
-  // ---------- actions ----------
+  String _labelFor(List<_Choice> choices, int value) =>
+      choices
+          .firstWhere((c) => c.value == value, orElse: () => choices.first)
+          .title;
+
+  // ---------- popups ----------
+
+  /// Bottom sheet with radio-style options. Returns the picked value.
+  Future<int?> _showChoiceSheet({
+    required String title,
+    required List<_Choice> choices,
+    required int current,
+  }) {
+    return showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              for (final c in choices)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                  leading: _leadingIcon(c.icon),
+                  title: Text(
+                    c.title,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: c.value == current ? _primaryColor : null,
+                    ),
+                  ),
+                  subtitle: Text(
+                    c.subtitle,
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                  trailing: Icon(
+                    c.value == current
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
+                    color: c.value == current ? _primaryColor : Colors.grey,
+                  ),
+                  onTap: () => Navigator.pop(sheetContext, c.value),
+                ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _pickShareMode() async {
+    final picked = await _showChoiceSheet(
+      title: 'When Share is tapped',
+      choices: _shareChoices,
+      current: _shareMode,
+    );
+    if (picked == null || !mounted) return;
+
+    setState(() => _shareMode = picked);
+    await _prefs.setInt(ShareHelper.modeKey, picked);
+
+    // Ask for the number straight away if it is needed and missing.
+    if (picked == 0 && _savedNumber.length != 10 && mounted) {
+      await _editNumber();
+    }
+  }
+
+  Future<void> _pickSaveDestination() async {
+    final picked = await _showChoiceSheet(
+      title: 'Save image to',
+      choices: _saveChoices,
+      current: _saveDestination,
+    );
+    if (picked == null || !mounted) return;
+
+    setState(() => _saveDestination = picked);
+    await _prefs.setInt(SettingsKeys.saveDestination, picked);
+  }
+
+  Future<void> _editNumber() async {
+    _numberController.text = _savedNumber;
+    _numberController.selection = TextSelection.fromPosition(
+      TextPosition(offset: _numberController.text.length),
+    );
+
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            final complete = _numberController.text.length == 10;
+            return AlertDialog(
+              backgroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              title: const Text('WhatsApp number'),
+              content: TextField(
+                controller: _numberController,
+                autofocus: true,
+                keyboardType: TextInputType.phone,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(10),
+                ],
+                decoration: const InputDecoration(
+                  labelText: 'Enter WhatsApp No.',
+                  prefixText: '+91 ',
+                  helperText: '10 digits only',
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (_) => setDialogState(() {}),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: _primaryColor),
+                  onPressed:
+                      complete
+                          ? () => Navigator.pop(
+                            dialogContext,
+                            _numberController.text,
+                          )
+                          : null,
+                  child: const Text('Save'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (saved == null || !mounted) return;
+
+    await _prefs.setString(ShareHelper.numberKey, saved);
+    setState(() => _savedNumber = saved);
+  }
 
   Future<void> _pickPrinter() async {
     final ready = await ThermalPrinterService.ensureBluetoothOn(
@@ -254,201 +517,193 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final numberComplete = _numberController.text.length == 10;
-    final numberSaved =
-        numberComplete && _numberController.text == _savedNumber;
-
     return Scaffold(
+      backgroundColor: _pageColor,
       appBar: AppBar(title: const Text('Settings')),
       body:
           !_loaded
               ? const Center(child: CircularProgressIndicator())
               : SafeArea(
                 child: ListView(
+                  padding: const EdgeInsets.only(top: 14, bottom: 24),
                   children: [
-                    // ---------- SAVE IMAGE TO ----------
-                    _sectionTitle('Save image to'),
-                    for (final o in _saveOptions)
-                      _radioTile(
-                        title: o.$2,
-                        subtitle: o.$3,
-                        selected: _saveDestination == o.$1,
-                        onTap: () async {
-                          setState(() => _saveDestination = o.$1);
-                          await _prefs.setInt(
-                            SettingsKeys.saveDestination,
-                            o.$1,
-                          );
-                        },
-                      ),
-
-                    // ---------- WHEN SHARE IS TAPPED ----------
-                    _sectionTitle('When Share is tapped'),
-                    for (final o in _shareOptions) ...[
-                      _radioTile(
-                        title: o.$2,
-                        subtitle: o.$3,
-                        selected: _shareMode == o.$1,
-                        onTap: () async {
-                          setState(() => _shareMode = o.$1);
-                          await _prefs.setInt(ShareHelper.modeKey, o.$1);
-                        },
-                      ),
-                      if (o.$1 == 0 && _shareMode == 0)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _numberController,
-                                  keyboardType: TextInputType.phone,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.digitsOnly,
-                                    LengthLimitingTextInputFormatter(10),
-                                  ],
-                                  decoration: const InputDecoration(
-                                    labelText: 'Enter WhatsApp No.',
-                                    prefixText: '+91 ',
-                                    helperText: '10 digits only',
-                                    border: OutlineInputBorder(),
-                                    isDense: true,
-                                  ),
-                                  onChanged: (_) => setState(() {}),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Padding(
-                                padding: const EdgeInsets.only(top: 2),
-                                child: ElevatedButton(
-                                  onPressed:
-                                      (numberComplete && !numberSaved)
-                                          ? () async {
-                                            final value =
-                                                _numberController.text;
-                                            await _prefs.setString(
-                                              ShareHelper.numberKey,
-                                              value,
-                                            );
-                                            setState(
-                                              () => _savedNumber = value,
-                                            );
-                                          }
-                                          : null,
-                                  child: Text(numberSaved ? 'Saved' : 'Save'),
-                                ),
-                              ),
-                            ],
-                          ),
+                    // ---------- SHARING ----------
+                    _card(
+                      icon: Icons.share_outlined,
+                      title: 'Sharing',
+                      children: [
+                        _valueTile(
+                          icon: Icons.send_outlined,
+                          title: 'When Share is tapped',
+                          value: _labelFor(_shareChoices, _shareMode),
+                          onTap: _pickShareMode,
                         ),
-                    ],
+                        if (_shareMode == 0)
+                          _valueTile(
+                            icon: Icons.phone_outlined,
+                            title: 'WhatsApp number',
+                            value:
+                                _savedNumber.length == 10
+                                    ? '+91 $_savedNumber'
+                                    : 'Not set - tap to add',
+                            highlightValue: _savedNumber.length != 10,
+                            onTap: _editNumber,
+                          ),
+                        _switchTile(
+                          icon: Icons.subtitles_outlined,
+                          title: 'Share with caption',
+                          subtitle:
+                              'Include receipt captions when sharing images.',
+                          value: _shareWithCaption,
+                          onChanged: (value) async {
+                            setState(() => _shareWithCaption = value);
+                            await _prefs.setBool(ShareHelper.captionKey, value);
+                          },
+                        ),
+                      ],
+                    ),
 
-                    _switchTile(
-                      title: 'Share with caption',
-                      subtitle: 'Include receipt captions when sharing images.',
-                      value: _shareWithCaption,
-                      onChanged: (value) async {
-                        setState(() => _shareWithCaption = value);
-                        await _prefs.setBool(ShareHelper.captionKey, value);
-                      },
+                    // ---------- SAVING ----------
+                    _card(
+                      icon: Icons.save_alt,
+                      title: 'Saving',
+                      children: [
+                        _valueTile(
+                          icon: Icons.image_outlined,
+                          title: 'Save image to',
+                          value: _labelFor(_saveChoices, _saveDestination),
+                          onTap: _pickSaveDestination,
+                        ),
+                      ],
+                    ),
+
+                    // ---------- TR MODE ----------
+                    _card(
+                      icon: Icons.schedule,
+                      title: 'TR mode',
+                      children: [
+                        _switchTile(
+                          icon: Icons.autorenew,
+                          title: 'Auto TR mode',
+                          subtitle:
+                              'Switch to TR mode daily at the set time. '
+                              'It turns off automatically at 7:00 PM.',
+                          value: _autoTrEnabled,
+                          onChanged: (value) async {
+                            setState(() => _autoTrEnabled = value);
+                            await _prefs.setBool(
+                              SettingsKeys.autoTrEnabled,
+                              value,
+                            );
+
+                            if (value) {
+                              // Allow it to apply today if inside the window.
+                              await _prefs.remove(SettingsKeys.autoTrLastOn);
+                              await widget.onAutoTrChanged();
+                            } else {
+                              await _prefs.setBool(
+                                SettingsKeys.autoTrPendingOff,
+                                false,
+                              );
+                            }
+                          },
+                        ),
+                        if (_autoTrEnabled)
+                          _valueTile(
+                            icon: Icons.access_time,
+                            title: 'TR mode starts at',
+                            value:
+                                '${_autoTrTime.format(context)}  -  ends daily at 7:00 PM',
+                            highlightValue: true,
+                            onTap: _pickTime,
+                          ),
+                      ],
+                    ),
+
+                    // ---------- KEYBOARD & INPUT ----------
+                    _card(
+                      icon: Icons.keyboard_outlined,
+                      title: 'Keyboard',
+                      children: [
+                        _switchTile(
+                          icon: Icons.dialpad,
+                          title: 'App keyboard',
+                          subtitle:
+                              'Use the built-in keyboard for Num and amount boxes. '
+                              'Turn off to use the device keyboard.',
+                          value: _appKeyboard,
+                          onChanged: (value) async {
+                            setState(() => _appKeyboard = value);
+                            widget.onAppKeyboardChanged(value);
+                            await _prefs.setBool(
+                              SettingsKeys.customKeyboard,
+                              value,
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+
+                    // ---------- CLEAR ALL ----------
+                    _card(
+                      icon: Icons.cleaning_services_outlined,
+                      title: 'Clear all',
+                      children: [
+                        _switchTile(
+                          icon: Icons.badge_outlined,
+                          title: 'Keep name when clearing',
+                          subtitle: 'Keep the name when using Clear All.',
+                          value: _keepNameOnClear,
+                          onChanged: (value) async {
+                            setState(() => _keepNameOnClear = value);
+                            await _prefs.setBool(
+                              SettingsKeys.keepNameOnClear,
+                              value,
+                            );
+                          },
+                        ),
+                      ],
                     ),
 
                     // ---------- PRINTER (Android) ----------
-                    if (ThermalPrinterService.isSupported) ...[
-                      _sectionTitle('Printer'),
-                      ListTile(
-                        leading: const Icon(Icons.print, color: _primaryColor),
-                        title: Text(_printerName ?? 'Not selected'),
-                        subtitle: const Text('Bluetooth thermal printer'),
-                        trailing: Text(
-                          _printerName == null ? 'Select' : 'Change',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: _primaryColor,
+                    if (ThermalPrinterService.isSupported)
+                      _card(
+                        icon: Icons.print_outlined,
+                        title: 'Printer',
+                        children: [
+                          ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 2,
+                            ),
+                            leading: _leadingIcon(Icons.print),
+                            title: Text(
+                              _printerName ?? 'Not selected',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: const Padding(
+                              padding: EdgeInsets.only(top: 2),
+                              child: Text(
+                                'Bluetooth thermal printer',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: _mutedText,
+                                ),
+                              ),
+                            ),
+                            trailing: Text(
+                              _printerName == null ? 'Select' : 'Change',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: _primaryColor,
+                              ),
+                            ),
+                            onTap: _pickPrinter,
                           ),
-                        ),
-                        onTap: _pickPrinter,
+                        ],
                       ),
-                    ],
-
-                    // ---------- KEYBOARD ----------
-                    _sectionTitle('Keyboard'),
-                    _switchTile(
-                      title: 'App keyboard',
-                      subtitle:
-                          'Use the built-in keyboard for Num and amount boxes. '
-                          'Turn off to use the device keyboard.',
-                      value: _appKeyboard,
-                      onChanged: (value) async {
-                        setState(() => _appKeyboard = value);
-                        widget.onAppKeyboardChanged(value);
-                        await _prefs.setBool(
-                          SettingsKeys.customKeyboard,
-                          value,
-                        );
-                      },
-                    ),
-
-                    // ---------- AUTO TR MODE ----------
-                    _sectionTitle('TR mode'),
-                    _switchTile(
-                      title: 'Auto TR mode',
-                      subtitle:
-                          'Switch to TR mode daily at the set time. '
-                          'It turns off automatically at 7:00 PM.',
-                      value: _autoTrEnabled,
-                      onChanged: (value) async {
-                        setState(() => _autoTrEnabled = value);
-                        await _prefs.setBool(SettingsKeys.autoTrEnabled, value);
-
-                        if (value) {
-                          // Allow it to apply today if inside the window.
-                          await _prefs.remove(SettingsKeys.autoTrLastOn);
-                          await widget.onAutoTrChanged();
-                        } else {
-                          await _prefs.setBool(
-                            SettingsKeys.autoTrPendingOff,
-                            false,
-                          );
-                        }
-                      },
-                    ),
-                    if (_autoTrEnabled)
-                      ListTile(
-                        leading: const Icon(
-                          Icons.access_time,
-                          color: _primaryColor,
-                        ),
-                        title: const Text('TR mode starts at'),
-                        subtitle: const Text('Ends daily at 7:00 PM'),
-                        trailing: Text(
-                          _autoTrTime.format(context),
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: _primaryColor,
-                          ),
-                        ),
-                        onTap: _pickTime,
-                      ),
-
-                    // ---------- CLEAR ALL ----------
-                    _sectionTitle('Clear all'),
-                    _switchTile(
-                      title: 'Keep name when clearing',
-                      subtitle: 'Keep the name when using Clear All.',
-                      value: _keepNameOnClear,
-                      onChanged: (value) async {
-                        setState(() => _keepNameOnClear = value);
-                        await _prefs.setBool(
-                          SettingsKeys.keepNameOnClear,
-                          value,
-                        );
-                      },
-                    ),
-
-                    const SizedBox(height: 24),
                   ],
                 ),
               ),

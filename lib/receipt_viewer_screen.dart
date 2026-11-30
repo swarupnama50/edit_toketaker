@@ -632,24 +632,10 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
                       '${_files.length - _currentIndex}/${_files.length}',
             ),
             actions: [
-              if (!widget.isTrash)
-                _printing
-                    ? const Padding(
-                      padding: EdgeInsets.all(14),
-                      child: SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    )
-                    : IconButton(
-                      tooltip: 'Print',
-                      icon: const Icon(Icons.print),
-                      onPressed: _handlePrint,
-                    ),
+              // Delete appears on the LEFT of Print when panel slides up.
               if (_panelOpen)
                 Padding(
-                  padding: const EdgeInsets.only(right: 8),
+                  padding: const EdgeInsets.only(right: 4),
                   child: TextButton.icon(
                     onPressed: _shareCount == 0 ? null : _handleDeleteSelected,
                     icon: Icon(
@@ -669,6 +655,23 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
                     ),
                   ),
                 ),
+
+              // Print always stays at the top-right corner.
+              if (!widget.isTrash)
+                _printing
+                    ? const Padding(
+                      padding: EdgeInsets.all(14),
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                    : IconButton(
+                      tooltip: 'Print',
+                      icon: const Icon(Icons.print),
+                      onPressed: _handlePrint,
+                    ),
             ],
           ),
           body: Stack(

@@ -63,7 +63,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     _resetHistory(); // <- add this line
 
     await _saveMode(tr);
-    await _saveMode(tr);
     _scheduleWorkingSave();
 
     if (!mounted) return;
@@ -618,7 +617,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
   Future<void> _loadTodayReceiptCount() async {
     try {
-      await ReceiptStorage.trashOld(); // <- add
       final prefs = await SharedPreferences.getInstance();
 
       int? lastViewed = prefs.getInt(_lastGalleryViewedKey);
@@ -1371,8 +1369,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     amountRevision.value++;
 
     if (mounted) setState(() {});
-    _scheduleWorkingSave();
-
     _scheduleWorkingSave();
   }
 
