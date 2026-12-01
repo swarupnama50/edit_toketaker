@@ -65,48 +65,56 @@ class AppKeyboard extends StatelessWidget {
     Color? textColor,
     double fontSize = 18,
     int flex = 3,
+    bool popup = false,
   }) {
-    return Expanded(
-      flex: flex,
-      child: Padding(
-        padding: const EdgeInsets.all(2),
-        child: Material(
-          color: color ?? Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          child: InkWell(
-            canRequestFocus: false,
-            borderRadius: BorderRadius.circular(8),
-            onTap: onTap,
-            child: SizedBox(
-              height: 44,
-              child: Center(
-                child:
-                    icon != null
-                        ? Icon(
-                          icon,
-                          size: 22,
-                          color: textColor ?? Colors.black87,
-                        )
-                        : Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: fontSize,
-                            fontWeight: FontWeight.w600,
-                            color: textColor ?? Colors.black87,
-                          ),
-                        ),
-              ),
-            ),
+    final Widget keyBody = Material(
+      color: color ?? Colors.white,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        canRequestFocus: false,
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: SizedBox(
+          height: 44,
+          child: Center(
+            child:
+                icon != null
+                    ? Icon(icon, size: 22, color: textColor ?? Colors.black87)
+                    : Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: fontSize,
+                        fontWeight: FontWeight.w600,
+                        color: textColor ?? Colors.black87,
+                      ),
+                    ),
           ),
         ),
       ),
     );
+
+    return Expanded(
+      flex: flex,
+      child: Padding(
+        padding: const EdgeInsets.all(2),
+        child:
+            popup
+                ? _KeyPopup(
+                  label: label,
+                  color: color ?? Colors.white,
+                  textColor: textColor ?? Colors.black87,
+                  child: keyBody,
+                )
+                : keyBody,
+      ),
+    );
   }
 
-  // Digits: wider and bigger text.
-  Widget _digit(String k) => _key(k, () => onKey(k), fontSize: 21, flex: 3);
+  // Digits
+  Widget _digit(String k) =>
+      _key(k, () => onKey(k), fontSize: 21, flex: 3, popup: true);
 
-  // Side letters: narrower and smaller text.
+  // Side letters
   Widget _letter(String k) => _key(
     k,
     () => onKey(k),
@@ -114,6 +122,7 @@ class AppKeyboard extends StatelessWidget {
     textColor: primaryColor,
     fontSize: 15,
     flex: 2,
+    popup: true,
   );
 
   Widget _spacer() => const Expanded(flex: 2, child: SizedBox());
@@ -207,7 +216,13 @@ class AppKeyboard extends StatelessWidget {
                       ]
                       : [
                         _letter('HP'),
-                        _key('0', () => onKey('0'), fontSize: 21, flex: 9),
+                        _key(
+                          '0',
+                          () => onKey('0'),
+                          fontSize: 21,
+                          flex: 9,
+                          popup: true,
+                        ),
                         _backspace(),
                       ],
             ),
@@ -236,6 +251,96 @@ class AppKeyboard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _KeyPopup extends StatefulWidget {
+  const _KeyPopup({
+    required this.label,
+    required this.child,
+    required this.color,
+    required this.textColor,
+  });
+
+  final String label;
+  final Widget child;
+  final Color color;
+  final Color textColor;
+
+  @override
+  State<_KeyPopup> createState() => _KeyPopupState();
+}
+
+class _KeyPopupState extends State<_KeyPopup> {
+  OverlayEntry? _entry;
+
+  void _show() {
+    _hide();
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached) return;
+
+    final pos = box.localToGlobal(Offset.zero);
+    final size = box.size;
+    final screenW = MediaQuery.of(context).size.width;
+
+    const double popW = 56;
+    const double popH = 64;
+
+    // Centered above the key, clamped inside the screen.
+    final double left = (pos.dx + size.width / 2 - popW / 2).clamp(
+      4.0,
+      screenW - popW - 4,
+    );
+    final double top = pos.dy - popH - 4;
+
+    _entry = OverlayEntry(
+      builder:
+          (_) => Positioned(
+            left: left,
+            top: top,
+            width: popW,
+            height: popH,
+            child: IgnorePointer(
+              child: Material(
+                color: widget.color,
+                elevation: 6,
+                borderRadius: BorderRadius.circular(12),
+                child: Center(
+                  child: Text(
+                    widget.label,
+                    style: TextStyle(
+                      fontSize: widget.label.length > 1 ? 24 : 30,
+                      fontWeight: FontWeight.w600,
+                      color: widget.textColor,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+    );
+    Overlay.of(context, rootOverlay: true).insert(_entry!);
+  }
+
+  void _hide() {
+    _entry?.remove();
+    _entry = null;
+  }
+
+  @override
+  void dispose() {
+    _hide();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: (_) => _show(),
+      onPointerUp: (_) => _hide(),
+      onPointerCancel: (_) => _hide(),
+      child: widget.child,
     );
   }
 }

@@ -60,7 +60,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       }
       isTRMode = tr;
     });
-    _resetHistory(); // <- add this line
+    // _resetHistory(); // <- add this line
 
     await _saveMode(tr);
     _scheduleWorkingSave();
@@ -133,8 +133,8 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   final Set<int> warnedDuplicateRows = {};
   final Map<TextEditingController, bool> _numberWasEmpty = {};
   final ValueNotifier<int> amountRevision = ValueNotifier<int>(0);
-  final FocusNode _undoFocus = FocusNode(canRequestFocus: false);
-  final FocusNode _redoFocus = FocusNode(canRequestFocus: false);
+  // final FocusNode _undoFocus = FocusNode(canRequestFocus: false);
+  // final FocusNode _redoFocus = FocusNode(canRequestFocus: false);
   final TextEditingController nameController = TextEditingController();
   final ScrollController _listScroll = ScrollController();
   final FocusNode _snackCancelFocus = FocusNode(canRequestFocus: false);
@@ -142,29 +142,29 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
   // ================= UNDO / REDO =================
 
-  static const int _maxHistory = 50;
+  // static const int _maxHistory = 50;
 
-  final List<String> _undoStack = [];
-  final List<String> _redoStack = [];
-  String _currentSnap = '[]';
-  Timer? _historyTimer;
-  bool _applyingHistory = false;
+  // final List<String> _undoStack = [];
+  // final List<String> _redoStack = [];
+  // String _currentSnap = '[]';
+  // Timer? _historyTimer;
+  // bool _applyingHistory = false;
 
-  String _buildSnapshot() {
-    final rows = <Map<String, String>>[];
+  // String _buildSnapshot() {
+  //   final rows = <Map<String, String>>[];
 
-    for (int i = 0; i < numControllers.length; i++) {
-      final num = numControllers[i].text.trim();
-      final fr = frControllers[i].text.trim();
-      final sr = srControllers[i].text.trim();
+  //   for (int i = 0; i < numControllers.length; i++) {
+  //     final num = numControllers[i].text.trim();
+  //     final fr = frControllers[i].text.trim();
+  //     final sr = srControllers[i].text.trim();
 
-      if (num.isNotEmpty || fr.isNotEmpty || sr.isNotEmpty) {
-        rows.add({'num': num, 'fr': fr, 'sr': sr});
-      }
-    }
+  //     if (num.isNotEmpty || fr.isNotEmpty || sr.isNotEmpty) {
+  //       rows.add({'num': num, 'fr': fr, 'sr': sr});
+  //     }
+  //   }
 
-    return jsonEncode(rows);
-  }
+  //   return jsonEncode(rows);
+  // }
 
   // Rows whose TR amount was moved from the FR box.
   final Set<TextEditingController> _trFromFr = {};
@@ -384,113 +384,113 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     amountRevision.value++;
   }
 
-  void _scheduleHistoryRecord() {
-    if (_applyingHistory) return;
+  // void _scheduleHistoryRecord() {
+  //   if (_applyingHistory) return;
 
-    _historyTimer?.cancel();
-    _historyTimer = Timer(const Duration(milliseconds: 500), _recordHistory);
-  }
+  //   _historyTimer?.cancel();
+  //   _historyTimer = Timer(const Duration(milliseconds: 500), _recordHistory);
+  // }
 
-  void _recordHistory() {
-    _historyTimer?.cancel();
-    _historyTimer = null;
+  // void _recordHistory() {
+  //   _historyTimer?.cancel();
+  //   _historyTimer = null;
 
-    if (_applyingHistory) return;
+  //   if (_applyingHistory) return;
 
-    final snap = _buildSnapshot();
-    if (snap == _currentSnap) return;
+  //   final snap = _buildSnapshot();
+  //   if (snap == _currentSnap) return;
 
-    _undoStack.add(_currentSnap);
-    if (_undoStack.length > _maxHistory) {
-      _undoStack.removeAt(0);
-    }
+  //   _undoStack.add(_currentSnap);
+  //   if (_undoStack.length > _maxHistory) {
+  //     _undoStack.removeAt(0);
+  //   }
 
-    _currentSnap = snap;
-    _redoStack.clear();
+  //   _currentSnap = snap;
+  //   _redoStack.clear();
 
-    amountRevision.value++;
-  }
+  //   amountRevision.value++;
+  // }
 
   // Call when a different token is loaded or the list is cleared.
-  void _resetHistory() {
-    _historyTimer?.cancel();
-    _historyTimer = null;
-    _undoStack.clear();
-    _redoStack.clear();
-    _currentSnap = _buildSnapshot();
+  // void _resetHistory() {
+  //   _historyTimer?.cancel();
+  //   _historyTimer = null;
+  //   _undoStack.clear();
+  //   _redoStack.clear();
+  //   // _currentSnap = _buildSnapshot();
 
-    amountRevision.value++;
-  }
+  //   amountRevision.value++;
+  // }
 
-  void _applySnapshot(String snap) {
-    final previousFocus = FocusManager.instance.primaryFocus;
-    _applyingHistory = true;
+  // void _applySnapshot(String snap) {
+  //   final previousFocus = FocusManager.instance.primaryFocus;
+  //   _applyingHistory = true;
 
-    try {
-      final rows =
-          (jsonDecode(snap) as List<dynamic>)
-              .map((item) => Map<String, dynamic>.from(item as Map))
-              .toList();
+  //   try {
+  //     final rows =
+  //         (jsonDecode(snap) as List<dynamic>)
+  //             .map((item) => Map<String, dynamic>.from(item as Map))
+  //             .toList();
 
-      while (numControllers.length < rows.length + 1 &&
-          numControllers.length < 200) {
-        addNewRow();
-      }
+  //     while (numControllers.length < rows.length + 1 &&
+  //         numControllers.length < 200) {
+  //       addNewRow();
+  //     }
 
-      for (final c in numControllers) {
-        c.clear();
-      }
-      for (final c in frControllers) {
-        c.clear();
-      }
-      for (final c in srControllers) {
-        c.clear();
-      }
+  //     for (final c in numControllers) {
+  //       c.clear();
+  //     }
+  //     for (final c in frControllers) {
+  //       c.clear();
+  //     }
+  //     for (final c in srControllers) {
+  //       c.clear();
+  //     }
 
-      for (int i = 0; i < rows.length && i < numControllers.length; i++) {
-        numControllers[i].text = rows[i]['num'] as String? ?? '';
-        frControllers[i].text = rows[i]['fr'] as String? ?? '';
-        srControllers[i].text = rows[i]['sr'] as String? ?? '';
-      }
+  //     for (int i = 0; i < rows.length && i < numControllers.length; i++) {
+  //       numControllers[i].text = rows[i]['num'] as String? ?? '';
+  //       frControllers[i].text = rows[i]['fr'] as String? ?? '';
+  //       srControllers[i].text = rows[i]['sr'] as String? ?? '';
+  //     }
 
-      warnedDuplicateRows.clear();
-      _currentSnap = snap;
-    } finally {
-      _applyingHistory = false;
-    }
+  //     warnedDuplicateRows.clear();
+  //     _currentSnap = snap;
+  //   } finally {
+  //     _applyingHistory = false;
+  //   }
 
-    if (mounted) setState(() {});
-    amountRevision.value++;
-    _scheduleWorkingSave();
+  //   if (mounted) setState(() {});
+  //   amountRevision.value++;
+  //   _scheduleWorkingSave();
 
-    // Keep the keyboard open on the field the user was typing in.
-    if (previousFocus != null && previousFocus.canRequestFocus) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) previousFocus.requestFocus();
-      });
-    }
-  }
+  //   // Keep the keyboard open on the field the user was typing in.
+  //   if (previousFocus != null && previousFocus.canRequestFocus) {
+  //     WidgetsBinding.instance.addPostFrameCallback((_) {
+  //       if (mounted) previousFocus.requestFocus();
+  //     });
+  //   }
+  // }
 
-  void _undo() {
-    _recordHistory(); // save any pending typing first
+  // void _undo() {
+  //   _recordHistory(); // save any pending typing first
 
-    if (_undoStack.isEmpty) return;
+  //   if (_undoStack.isEmpty) return;
 
-    _redoStack.add(_currentSnap);
-    _applySnapshot(_undoStack.removeLast());
-  }
+  //   _redoStack.add(_currentSnap);
+  //   _applySnapshot(_undoStack.removeLast());
+  // }
 
-  void _redo() {
-    _recordHistory();
+  // void _redo() {
+  //   _recordHistory();
 
-    if (_redoStack.isEmpty) return;
+  //   if (_redoStack.isEmpty) return;
 
-    _undoStack.add(_currentSnap);
-    if (_undoStack.length > _maxHistory) {
-      _undoStack.removeAt(0);
-    }
-    _applySnapshot(_redoStack.removeLast());
-  }
+  //   _undoStack.add(_currentSnap);
+  //   if (_undoStack.length > _maxHistory) {
+  //     _undoStack.removeAt(0);
+  //   }
+  //   _applySnapshot(_redoStack.removeLast());
+  // }
 
   static const String _draftsKey = 'token_taker_drafts';
 
@@ -1060,7 +1060,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
   void _scheduleWorkingSave() {
     if (_restoringWorkingState) return;
-    _scheduleHistoryRecord();
+    // _scheduleHistoryRecord();
 
     _workingSaveTimer?.cancel();
 
@@ -1184,7 +1184,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       }
     } finally {
       _restoringWorkingState = false;
-      _resetHistory();
+      // _resetHistory();
     }
   }
 
@@ -1364,7 +1364,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     _trFromFr.clear();
     _hiddenFr.clear();
     _activeDraftId = null;
-    _resetHistory();
+    // _resetHistory();
 
     amountRevision.value++;
 
@@ -1448,7 +1448,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       warnedDuplicateRows.clear();
       amountRevision.value++;
     });
-    _resetHistory();
+    // _resetHistory();
 
     await _saveMode(isTRMode);
     _scheduleWorkingSave();
@@ -2229,7 +2229,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       addNewRow();
       amountRevision.value++;
     });
-    _resetHistory();
+    // _resetHistory();
 
     // Save the fresh state so reopening the app keeps it blank.
     await _saveWorkingState();
@@ -2244,6 +2244,67 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       'All cleared. Fresh token ready.',
       duration: const Duration(seconds: 1),
     );
+  }
+
+  Future<void> _clearAfterSave() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    final enabled =
+        prefs.getBool(SettingsKeys.clearAfterSave) ??
+        SettingsKeys.clearAfterSaveDefault;
+    if (!enabled) return; // feature turned off in Settings
+
+    final keepName = prefs.getBool(SettingsKeys.keepNameOnClear) ?? true;
+
+    if (!mounted) return;
+
+    hideKeyboard();
+    _customKbVisible.value = false;
+    _kbAmountMode.value = false;
+    _workingSaveTimer?.cancel();
+
+    setState(() {
+      _trFromFr.clear();
+      _hiddenFr.clear();
+
+      for (final controller in numControllers) {
+        _numberWasEmpty.remove(controller);
+        controller.dispose();
+      }
+      for (final controller in frControllers) {
+        controller.dispose();
+      }
+      for (final controller in srControllers) {
+        controller.dispose();
+      }
+      for (final node in numFocusNodes) {
+        node.dispose();
+      }
+      for (final node in frFocusNodes) {
+        node.dispose();
+      }
+      for (final node in srFocusNodes) {
+        node.dispose();
+      }
+
+      numControllers.clear();
+      frControllers.clear();
+      srControllers.clear();
+      numFocusNodes.clear();
+      frFocusNodes.clear();
+      srFocusNodes.clear();
+
+      if (!keepName) nameController.clear();
+
+      warnedDuplicateRows.clear();
+      _activeDraftId = null;
+
+      addNewRow();
+      amountRevision.value++;
+    });
+
+    // _resetHistory();
+    await _saveWorkingState(); // so reopening the app also shows a blank list
   }
   // ================= TOTAL LOGIC =================
 
@@ -2624,6 +2685,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
               data: data,
               name: nameController.text.trim(),
               isTRMode: isTRMode,
+              onSaved: _clearAfterSave,
             ),
       ),
     );
@@ -2765,9 +2827,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     _workingSaveTimer?.cancel();
-    _historyTimer?.cancel();
-    _undoFocus.dispose();
-    _redoFocus.dispose();
+    // _historyTimer?.cancel();
+    // _undoFocus.dispose();
+    // _redoFocus.dispose();
     _autoTrTimer?.cancel();
     _listScroll.dispose();
     _snackCancelFocus.dispose();
@@ -2860,7 +2922,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                   }
                   isTRMode = newMode;
                 });
-                _resetHistory();
+                // _resetHistory();
                 await _saveMode(newMode);
                 _scheduleWorkingSave();
               },
@@ -3033,36 +3095,36 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                         flex: 2,
                         child: Row(
                           children: [
-                            SizedBox(
-                              width: 40,
-                              height: 40,
-                              child: IconButton(
-                                tooltip: 'Undo',
-                                focusNode: _undoFocus,
-                                onPressed:
-                                    (_undoStack.isNotEmpty ||
-                                            _historyTimer != null)
-                                        ? _undo
-                                        : null,
-                                icon: const Icon(Icons.undo),
-                                iconSize: 20,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(),
-                              ),
-                            ),
-                            SizedBox(
-                              width: 40,
-                              height: 40,
-                              child: IconButton(
-                                tooltip: 'Redo',
-                                focusNode: _redoFocus,
-                                onPressed: _redoStack.isNotEmpty ? _redo : null,
-                                icon: const Icon(Icons.redo),
-                                iconSize: 20,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(),
-                              ),
-                            ),
+                            // SizedBox(
+                            //   width: 40,
+                            //   height: 40,
+                            //   child: IconButton(
+                            //     tooltip: 'Undo',
+                            //     focusNode: _undoFocus,
+                            //     onPressed:
+                            //         (_undoStack.isNotEmpty ||
+                            //                 _historyTimer != null)
+                            //             ? _undo
+                            //             : null,
+                            //     icon: const Icon(Icons.undo),
+                            //     iconSize: 20,
+                            //     padding: EdgeInsets.zero,
+                            //     constraints: const BoxConstraints(),
+                            //   ),
+                            // ),
+                            // SizedBox(
+                            //   width: 40,
+                            //   height: 40,
+                            //   child: IconButton(
+                            //     tooltip: 'Redo',
+                            //     focusNode: _redoFocus,
+                            //     onPressed: _redoStack.isNotEmpty ? _redo : null,
+                            //     icon: const Icon(Icons.redo),
+                            //     iconSize: 20,
+                            //     padding: EdgeInsets.zero,
+                            //     constraints: const BoxConstraints(),
+                            //   ),
+                            // ),
                             Expanded(
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,

@@ -146,6 +146,11 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
             : [_files[_currentIndex]];
     if (selected.isEmpty) return;
 
+    // Print by token number: 1 first, then 2, 3, and so on (oldest first).
+    selected.sort(
+      (a, b) => a.lastModifiedSync().compareTo(b.lastModifiedSync()),
+    );
+
     if (!ThermalPrinterService.isSupported) {
       TopSnack.show(context, 'Printing is available on Android only.');
       return;

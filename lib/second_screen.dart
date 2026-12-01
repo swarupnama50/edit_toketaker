@@ -17,12 +17,14 @@ class SecondScreen extends StatefulWidget {
   final List<Map<String, String>> data;
   final String name;
   final bool isTRMode;
+  final VoidCallback? onSaved;
 
   const SecondScreen({
     super.key,
     required this.data,
     required this.name,
     this.isTRMode = false,
+    this.onSaved,
   });
 
   @override
@@ -216,7 +218,9 @@ class _SecondScreenState extends State<SecondScreen> {
   bool _alreadySaved = false;
 
   void _markSaved() {
+    if (_alreadySaved) return;
     if (mounted) setState(() => _alreadySaved = true);
+    widget.onSaved?.call();
   }
 
   bool _isHEGroup(String numText) {
@@ -398,15 +402,15 @@ class _SecondScreenState extends State<SecondScreen> {
         value,
         textAlign: TextAlign.center,
         style: TextStyle(
-          color: Colors.black,
-          fontSize: isHeader ? 14 : 17, // <-- TEXT SIZE
+          color: value == 'X' ? Colors.black38 : Colors.black,
+          fontSize: isHeader ? 14 : (value == 'X' ? 15 : 17),
           fontWeight:
               isHeader
                   ? FontWeight.w700
                   : (value.isNotEmpty && !value.startsWith('₹') && value != 'X'
                       ? FontWeight.w600
                       : FontWeight.w500),
-          height: 1.1, // <-- line height (also affects space)
+          height: 1.1,
         ),
       ),
     );
@@ -494,13 +498,12 @@ class _SecondScreenState extends State<SecondScreen> {
   void _showMessage(String message, {VoidCallback? onView}) {
     if (!mounted) return;
 
-    // Normal messages go to the top.
     if (onView == null) {
       TopSnack.show(context, message);
       return;
     }
 
-    // "Image saved" message with View stays at the bottom.
+    TopSnack.hide(); // <- add this
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
 
@@ -558,7 +561,6 @@ class _SecondScreenState extends State<SecondScreen> {
               .where((file) => file.path.toLowerCase().endsWith('.jpg'))
               .length;
 
-      // Choose the background before capturing the receipt.
       setState(() {
         _currentReceiptBackground = _receiptBackground(existingFiles);
       });
@@ -566,14 +568,12 @@ class _SecondScreenState extends State<SecondScreen> {
       await WidgetsBinding.instance.endOfFrame;
 
       final pngBytes = await _captureReceiptPng();
-
       if (pngBytes == null) {
         _showMessage('Image capture failed.');
         return;
       }
 
       final decodedImage = img.decodeImage(pngBytes);
-
       if (decodedImage == null) {
         _showMessage('Could not convert receipt to JPG.');
         return;
@@ -584,9 +584,7 @@ class _SecondScreenState extends State<SecondScreen> {
       );
 
       final now = DateTime.now();
-
       String two(int n) => n.toString().padLeft(2, '0');
-
       final hour12 = now.hour % 12 == 0 ? 12 : now.hour % 12;
       final period = now.hour >= 12 ? 'PM' : 'AM';
 
@@ -598,65 +596,88 @@ class _SecondScreenState extends State<SecondScreen> {
       final saveToApp = destination != 1;
       final saveToGallery = destination != 0;
 
-      // Gallery-only images go to a temporary folder, so they never
-      // appear in the app's Saved Tokens screen.
       final targetDir = saveToApp ? directory : await getTemporaryDirectory();
       final file = File('${targetDir.path}/$fileName');
 
       await file.writeAsBytes(jpgBytes, flush: true);
 
-      Future<void> deleteTempIfNeeded() async {
-        if (saveToApp) return;
+      // Make sure the file really exists before saying "saved".
+      if (!await file.exists() || await file.length() == 0) {
+        _showMessage('Image was not saved.');
+        return;
+      }
+
+      var savedInApp = false;
+      var savedInGallery = false;
+      String? galleryError;
+
+      if (saveToApp) {
+        await ReceiptTotals.save(fileName, getTotalAmount());
+        savedInApp = true;
+      }
+
+      if (saveToGallery) {
+        try {
+          var hasAccess = await Gal.hasPermission();
+          if (!hasAccess) hasAccess = await Gal.requestPermission();
+
+          if (!hasAccess) {
+            galleryError = 'Gallery permission was denied.';
+          } else {
+            await Gal.putImage(file.path, album: 'Token Taker');
+            savedInGallery = true;
+          }
+        } on GalException catch (e) {
+          galleryError = e.type.message;
+        } catch (e) {
+          galleryError = '$e';
+        }
+      }
+
+      // Gallery-only images used a temp file; remove it now.
+      if (!saveToApp) {
         try {
           if (await file.exists()) await file.delete();
         } catch (_) {}
       }
 
-      if (saveToApp) {
-        await ReceiptTotals.save(fileName, getTotalAmount());
+      if (savedInApp) {
         await _loadTodayReceiptCount();
         await _loadSavedReceipts();
-        _markSaved();
       }
 
-      // ---- App only ----
-      if (!saveToGallery) {
-        _showMessage(
-          'Image saved in the app.',
-          onView: () => _viewSavedReceipt(file),
-        );
+      // Nothing was saved anywhere.
+      if (!savedInApp && !savedInGallery) {
+        _showMessage('Could not save image. ${galleryError ?? ''}'.trim());
         return;
       }
 
-      // ---- Gallery (only, or both) ----
-      bool hasAccess = await Gal.hasPermission();
-      if (!hasAccess) hasAccess = await Gal.requestPermission();
-
-      if (!hasAccess) {
-        await deleteTempIfNeeded();
-
-        if (saveToApp) {
-          _showMessage(
-            'Image saved in the app, but Gallery permission was denied.',
-            onView: () => _viewSavedReceipt(file),
-          );
-        } else {
-          _showMessage('Gallery permission was denied. Image was not saved.');
-        }
-        return;
-      }
-
-      await Gal.putImage(file.path);
       _markSaved();
-      await deleteTempIfNeeded();
 
-      if (saveToApp) {
+      // View: app copy if it exists, otherwise open the gallery app.
+      final VoidCallback onView =
+          savedInApp
+              ? () => _viewSavedReceipt(file)
+              : () async {
+                try {
+                  await Gal.open();
+                } catch (_) {}
+              };
+
+      if (savedInApp && savedInGallery) {
         _showMessage(
           'Image saved in the app and device Gallery.',
-          onView: () => _viewSavedReceipt(file),
+          onView: onView,
+        );
+      } else if (savedInApp) {
+        _showMessage(
+          galleryError == null
+              ? 'Image saved in the app.'
+              : 'Image saved in the app. Gallery: $galleryError',
+          onView: onView,
         );
       } else {
-        _showMessage('Image saved in the device Gallery.');
+        _showMessage('Image saved in the device Gallery.', onView: onView);
       }
     } catch (e) {
       _showMessage('Could not save Image: $e');

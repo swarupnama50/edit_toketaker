@@ -17,8 +17,10 @@ class SettingsKeys {
   static const String customKeyboard = 'use_custom_keyboard';
 
   static const bool autoTrDefaultEnabled = true;
-  static const int autoTrDefaultHour = 17;
-  static const int autoTrDefaultMinute = 45;
+  static const int autoTrDefaultHour = 16;
+  static const int autoTrDefaultMinute = 35;
+  static const String clearAfterSave = 'clear_after_save';
+  static const bool clearAfterSaveDefault = false;
 
   // TR mode is switched off automatically at 7:00 PM.
   static const int autoTrEndMinutes = 19 * 60;
@@ -58,11 +60,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
   static const Color _pageColor = Color(0xFFF4F6F9);
   static const Color _mutedText = Color(0xFF687282);
 
+  bool _clearAfterSave = SettingsKeys.clearAfterSaveDefault;
+
   static const _saveChoices = [
     _Choice(
+      2,
+      'App and Device Gallery',
+      'Save in both places',
+      Icons.collections_outlined,
+    ),
+    _Choice(
       0,
-      'App only',
-      'Only in the Saved Tokens screen',
+      'App Gallery only',
+      'Only in the app gallery',
       Icons.phone_android,
     ),
     _Choice(
@@ -71,28 +81,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'Only in your phone gallery',
       Icons.photo_library_outlined,
     ),
-    _Choice(
-      2,
-      'App and Device Gallery',
-      'Save in both places',
-      Icons.collections_outlined,
-    ),
   ];
 
   static const _shareChoices = [
     _Choice(
       0,
-      'Send to a WhatsApp number',
+      'WhatsApp number',
       'Opens that chat, ready to send',
       Icons.chat_outlined,
     ),
     _Choice(
       1,
-      'Open WhatsApp',
+      'WhatsApp Contact List',
       'Choose the person inside WhatsApp',
       Icons.open_in_new,
     ),
-    _Choice(2, 'Normal share', 'Choose any app', Icons.share_outlined),
+    _Choice(2, 'Share to any Apps', 'Choose any app', Icons.share_outlined),
   ];
 
   late SharedPreferences _prefs;
@@ -170,6 +174,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _numberController.text = number;
       _savedNumber = number;
       _loaded = true;
+      _clearAfterSave =
+          prefs.getBool(SettingsKeys.clearAfterSave) ??
+          SettingsKeys.clearAfterSaveDefault;
     });
   }
 
@@ -249,6 +256,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required String value,
     required VoidCallback onTap,
     bool highlightValue = false,
+    String? extraValue,
+    bool highlightExtra = false,
   }) {
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
@@ -256,13 +265,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 2),
-        child: Text(
-          value,
-          style: TextStyle(
-            fontSize: 13,
-            color: highlightValue ? _primaryColor : _mutedText,
-            fontWeight: highlightValue ? FontWeight.w600 : FontWeight.normal,
-          ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 13,
+                color: highlightValue ? _primaryColor : _mutedText,
+                fontWeight:
+                    highlightValue ? FontWeight.w600 : FontWeight.normal,
+              ),
+            ),
+            if (extraValue != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  extraValue,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: highlightExtra ? Colors.red : _primaryColor,
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
       trailing: const Icon(Icons.chevron_right, color: Colors.grey),
@@ -298,85 +325,93 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   // ---------- popups ----------
 
-  /// Bottom sheet with radio-style options. Returns the picked value.
-  Future<int?> _showChoiceSheet({
+  /// Centered popup with radio-style options. Returns the picked value.
+  Future<int?> _showChoiceDialog({
     required String title,
     required List<_Choice> choices,
     required int current,
   }) {
-    return showModalBottomSheet<int>(
+    return showDialog<int>(
       context: context,
-      showDragHandle: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              for (final c in choices)
-                ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-                  leading: _leadingIcon(c.icon),
-                  title: Text(
-                    c.title,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: c.value == current ? _primaryColor : null,
-                    ),
-                  ),
-                  subtitle: Text(
-                    c.subtitle,
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                  trailing: Icon(
-                    c.value == current
-                        ? Icons.radio_button_checked
-                        : Icons.radio_button_unchecked,
-                    color: c.value == current ? _primaryColor : Colors.grey,
-                  ),
-                  onTap: () => Navigator.pop(sheetContext, c.value),
-                ),
-              const SizedBox(height: 8),
-            ],
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
           ),
+          titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+          contentPadding: const EdgeInsets.only(bottom: 4),
+          title: Text(
+            title,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          ),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final c in choices)
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                      ),
+                      leading: _leadingIcon(c.icon),
+                      title: Text(
+                        c.title,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: c.value == current ? _primaryColor : null,
+                        ),
+                      ),
+                      subtitle: Text(
+                        c.subtitle,
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                      trailing: Icon(
+                        c.value == current
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
+                        color: c.value == current ? _primaryColor : Colors.grey,
+                      ),
+                      onTap: () => Navigator.pop(dialogContext, c.value),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+          ],
         );
       },
     );
   }
 
   Future<void> _pickShareMode() async {
-    final picked = await _showChoiceSheet(
-      title: 'When Share is tapped',
+    final picked = await _showChoiceDialog(
+      title: 'Share to',
       choices: _shareChoices,
       current: _shareMode,
     );
     if (picked == null || !mounted) return;
 
+    // WhatsApp number: ask for the number first.
+    // If no valid number is saved, keep the previous mode.
+    if (picked == 0) {
+      await _editNumber();
+      if (!mounted || _savedNumber.length != 10) return;
+    }
+
     setState(() => _shareMode = picked);
     await _prefs.setInt(ShareHelper.modeKey, picked);
-
-    // Ask for the number straight away if it is needed and missing.
-    if (picked == 0 && _savedNumber.length != 10 && mounted) {
-      await _editNumber();
-    }
   }
 
   Future<void> _pickSaveDestination() async {
-    final picked = await _showChoiceSheet(
+    final picked = await _showChoiceDialog(
       title: 'Save image to',
       choices: _saveChoices,
       current: _saveDestination,
@@ -536,19 +571,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           icon: Icons.send_outlined,
                           title: 'When Share is tapped',
                           value: _labelFor(_shareChoices, _shareMode),
+                          extraValue:
+                              _shareMode == 0
+                                  ? (_savedNumber.length == 10
+                                      ? '+91 $_savedNumber'
+                                      : 'Number not set')
+                                  : null,
+                          highlightExtra:
+                              _shareMode == 0 && _savedNumber.length != 10,
                           onTap: _pickShareMode,
                         ),
-                        if (_shareMode == 0)
-                          _valueTile(
-                            icon: Icons.phone_outlined,
-                            title: 'WhatsApp number',
-                            value:
-                                _savedNumber.length == 10
-                                    ? '+91 $_savedNumber'
-                                    : 'Not set - tap to add',
-                            highlightValue: _savedNumber.length != 10,
-                            onTap: _editNumber,
-                          ),
+
                         _switchTile(
                           icon: Icons.subtitles_outlined,
                           title: 'Share with caption',
@@ -563,7 +596,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ],
                     ),
 
-                    // ---------- SAVING ----------
                     _card(
                       icon: Icons.save_alt,
                       title: 'Saving',
@@ -573,6 +605,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           title: 'Save image to',
                           value: _labelFor(_saveChoices, _saveDestination),
                           onTap: _pickSaveDestination,
+                        ),
+                        _switchTile(
+                          icon: Icons.cleaning_services_outlined,
+                          title: 'Clear after saving',
+                          subtitle:
+                              'Clear the entered rows on the first screen after the image is saved.',
+                          value: _clearAfterSave,
+                          onChanged: (value) async {
+                            setState(() => _clearAfterSave = value);
+                            await _prefs.setBool(
+                              SettingsKeys.clearAfterSave,
+                              value,
+                            );
+                          },
                         ),
                       ],
                     ),
