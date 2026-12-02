@@ -3209,6 +3209,8 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                 child:
                     keyboardVisible
                         ? AppKeyboard(
+                          keyHeight: (MediaQuery.sizeOf(context).height * 0.065)
+                              .clamp(40.0, 56.0),
                           primaryColor: _primaryColor,
                           amountMode: _kbAmountMode.value,
                           onKey: _onKeyboardKey,

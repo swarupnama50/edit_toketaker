@@ -44,6 +44,7 @@ class AppKeyboard extends StatelessWidget {
     required this.onEnter,
     this.amountMode = false,
     this.primaryColor = const Color(0xFF2878D0),
+    this.keyHeight = 44,
   });
 
   final bool amountMode;
@@ -53,9 +54,15 @@ class AppKeyboard extends StatelessWidget {
   final VoidCallback onEnter;
   final Color primaryColor;
 
+  /// Height of one key. Fonts and icons scale with it (44 = base size).
+  final double keyHeight;
+
   static const Color _background = Color(0xFFD5D9E0);
   static const Color _letterColor = Color(0xFFE6F4FF);
   static const Color _actionColor = Color(0xFFE3E7ED);
+  static const Color _popupColor = Color(0xFFE0E0E0); // light gray
+
+  double get _scale => keyHeight / 44;
 
   Widget _key(
     String label,
@@ -66,6 +73,7 @@ class AppKeyboard extends StatelessWidget {
     double fontSize = 18,
     int flex = 3,
     bool popup = false,
+    double? height, // overrides keyHeight (used by the tall Enter key)
   }) {
     final Widget keyBody = Material(
       color: color ?? Colors.white,
@@ -75,15 +83,19 @@ class AppKeyboard extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         onTap: onTap,
         child: SizedBox(
-          height: 44,
+          height: height ?? keyHeight,
           child: Center(
             child:
                 icon != null
-                    ? Icon(icon, size: 22, color: textColor ?? Colors.black87)
+                    ? Icon(
+                      icon,
+                      size: 22 * _scale,
+                      color: textColor ?? Colors.black87,
+                    )
                     : Text(
                       label,
                       style: TextStyle(
-                        fontSize: fontSize,
+                        fontSize: fontSize * _scale,
                         fontWeight: FontWeight.w600,
                         color: textColor ?? Colors.black87,
                       ),
@@ -101,7 +113,7 @@ class AppKeyboard extends StatelessWidget {
             popup
                 ? _KeyPopup(
                   label: label,
-                  color: color ?? Colors.white,
+                  color: _popupColor, // light gray popup
                   textColor: textColor ?? Colors.black87,
                   child: keyBody,
                 )
@@ -145,98 +157,72 @@ class AppKeyboard extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Row 1
-            Row(
-              children:
-                  amountMode
-                      ? [
-                        _spacer(),
-                        _digit('1'),
-                        _digit('2'),
-                        _digit('3'),
-                        _letter('i'),
-                      ]
-                      : [
-                        _spacer(),
-                        _digit('1'),
-                        _digit('2'),
-                        _digit('3'),
-                        _spacer(),
-                      ],
-            ),
-
-            // Row 2
-            Row(
-              children:
-                  amountMode
-                      ? [
-                        _spacer(),
-                        _digit('4'),
-                        _digit('5'),
-                        _digit('6'),
-                        _spacer(),
-                      ]
-                      : [
-                        _letter('V'),
-                        _digit('4'),
-                        _digit('5'),
-                        _digit('6'),
-                        _letter('H'),
-                      ],
-            ),
-
-            // Row 3
-            Row(
-              children:
-                  amountMode
-                      ? [
-                        _spacer(),
-                        _digit('7'),
-                        _digit('8'),
-                        _digit('9'),
-                        _spacer(),
-                      ]
-                      : [
-                        _letter('AP'),
-                        _digit('7'),
-                        _digit('8'),
-                        _digit('9'),
-                        _letter('E'),
-                      ],
-            ),
-
-            // Row 4: zero spans the 3 digit columns (3+3+3 = 9)
-            Row(
-              children:
-                  amountMode
-                      ? [
-                        _spacer(),
-                        _key('0', () => onKey('0'), fontSize: 21, flex: 9),
-                        _backspace(),
-                      ]
-                      : [
-                        _letter('HP'),
-                        _key(
-                          '0',
-                          () => onKey('0'),
-                          fontSize: 21,
-                          flex: 9,
-                          popup: true,
-                        ),
-                        _backspace(),
-                      ],
-            ),
-
-            // Bottom row: SPACE = left column + zero width (2+9 = 11)
+            // Row 1: i 1 2 3 H
             Row(
               children: [
-                _key(
-                  'SPACE',
-                  onSpace,
-                  color: const Color.fromARGB(255, 187, 161, 211),
-                  textColor: Colors.black,
-                  fontSize: 15,
-                  flex: 11,
+                amountMode ? _letter('i') : _spacer(),
+                _digit('1'),
+                _digit('2'),
+                _digit('3'),
+                amountMode ? _spacer() : _letter('H'),
+              ],
+            ),
+
+            // Row 2: V 4 5 6 E
+            Row(
+              children: [
+                amountMode ? _spacer() : _letter('V'),
+                _digit('4'),
+                _digit('5'),
+                _digit('6'),
+                amountMode ? _spacer() : _letter('E'),
+              ],
+            ),
+
+            // Row 3: AP 7 8 9 Backspace
+            Row(
+              children: [
+                amountMode ? _spacer() : _letter('AP'),
+                _digit('7'),
+                _digit('8'),
+                _digit('9'),
+                _backspace(),
+              ],
+            ),
+
+            // Rows 4-5: [HP, 0 / SPACE] on the left, tall ENTER on the right
+            Row(
+              children: [
+                Expanded(
+                  flex: 11, // 2 + 9
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          amountMode ? _spacer() : _letter('HP'),
+                          _key(
+                            '0',
+                            () => onKey('0'),
+                            fontSize: 21,
+                            flex: 9,
+                            popup: true,
+                          ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          _key(
+                            'SPACE',
+                            onSpace,
+                            color: const Color.fromARGB(255, 187, 161, 211),
+                            textColor: Colors.black,
+                            fontSize: 15,
+                            flex: 1,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
                 _key(
                   '',
@@ -244,7 +230,9 @@ class AppKeyboard extends StatelessWidget {
                   icon: Icons.keyboard_return,
                   color: primaryColor,
                   textColor: Colors.white,
-                  flex: 3,
+                  flex: 2,
+                  // two key rows (each keyHeight + 4 padding) minus own 4 padding
+                  height: keyHeight * 2 + 4,
                 ),
               ],
             ),
