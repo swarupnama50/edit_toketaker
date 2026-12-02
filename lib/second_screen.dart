@@ -338,20 +338,19 @@ class _SecondScreenState extends State<SecondScreen> {
     return '₹ $value';
   }
 
-  // DATE AND TIME
-
   // DATE AND TIME — 12-hour format
-
-  String formatDateTime(DateTime dt) {
+  String formatDateTime(DateTime dt, {bool shortYear = false}) {
     String two(int n) => n.toString().padLeft(2, '0');
 
     final hour12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
     final period = dt.hour >= 12 ? 'PM' : 'AM';
+    final yearPart = shortYear ? two(dt.year % 100) : '${dt.year}';
+    final separator = shortYear ? ' | ' : ' ';
 
-    return '${two(dt.day)}/${two(dt.month)}/${dt.year} '
-        '${two(hour12)}:${two(dt.minute)}:${two(dt.second)} $period';
+    return '${two(dt.day)}/${two(dt.month)}/$yearPart'
+        '$separator'
+        '${two(hour12)}:${two(dt.minute)} $period';
   }
-
   // BORDERLESS TABLE HEADER
 
   TableRow _buildHeaderRow() {
@@ -715,7 +714,7 @@ class _SecondScreenState extends State<SecondScreen> {
     const amountStyle = TextStyle(fontSize: 16, fontWeight: FontWeight.w500);
     const dateStyle = TextStyle(fontSize: 11);
 
-    final dateText = formatDateTime(currentTime);
+    final dateText = formatDateTime(currentTime, shortYear: true);
 
     // Name starts exactly above the "Num" text.
     final numW = _textWidth('Num', headerStyle);

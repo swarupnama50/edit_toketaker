@@ -44,7 +44,7 @@ class AppKeyboard extends StatelessWidget {
     required this.onEnter,
     this.amountMode = false,
     this.primaryColor = const Color(0xFF2878D0),
-    this.keyHeight = 44,
+    this.keyHeight = 40,
   });
 
   final bool amountMode;
@@ -139,6 +139,14 @@ class AppKeyboard extends StatelessWidget {
 
   Widget _spacer() => const Expanded(flex: 2, child: SizedBox());
 
+  // HP in normal mode, i in amountMode — same top-left slot
+  Widget _hpOrIKey() {
+    if (amountMode) {
+      return _letter('i');
+    }
+    return _letter('HP');
+  }
+
   Widget _backspace() => _key(
     '',
     onBackspace,
@@ -157,67 +165,62 @@ class AppKeyboard extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Row 1: i 1 2 3 H
+            // Row 1: [HP / i]  1  2  3  V
             Row(
               children: [
-                amountMode ? _letter('i') : _spacer(),
+                _hpOrIKey(),
                 _digit('1'),
                 _digit('2'),
                 _digit('3'),
-                amountMode ? _spacer() : _letter('H'),
-              ],
-            ),
-
-            // Row 2: V 4 5 6 E
-            Row(
-              children: [
                 amountMode ? _spacer() : _letter('V'),
-                _digit('4'),
-                _digit('5'),
-                _digit('6'),
-                amountMode ? _spacer() : _letter('E'),
               ],
             ),
 
-            // Row 3: AP 7 8 9 Backspace
+            // Row 2: AP  4  5  6  Back
             Row(
               children: [
                 amountMode ? _spacer() : _letter('AP'),
-                _digit('7'),
-                _digit('8'),
-                _digit('9'),
+                _digit('4'),
+                _digit('5'),
+                _digit('6'),
                 _backspace(),
               ],
             ),
 
-            // Rows 4-5: [HP, 0 / SPACE] on the left, tall ENTER on the right
+            // Rows 3-4:
+            // Left (flex 11): [H, 7, 8, 9] on row 3; [E, 0, SPACE] on row 4
+            // Right (flex 2): tall ENTER spanning rows 3-4
             Row(
               children: [
                 Expanded(
-                  flex: 11, // 2 + 9
+                  flex: 11, // 2 + 3 + 3 + 3
                   child: Column(
                     children: [
                       Row(
                         children: [
-                          amountMode ? _spacer() : _letter('HP'),
-                          _key(
-                            '0',
-                            () => onKey('0'),
-                            fontSize: 21,
-                            flex: 9,
-                            popup: true,
-                          ),
+                          amountMode ? _spacer() : _letter('H'),
+                          _digit('7'),
+                          _digit('8'),
+                          _digit('9'),
                         ],
                       ),
                       Row(
                         children: [
+                          amountMode ? _spacer() : _letter('E'),
+                          _key(
+                            '0',
+                            () => onKey('0'),
+                            fontSize: 21,
+                            flex: 3,
+                            popup: true,
+                          ),
                           _key(
                             'SPACE',
                             onSpace,
                             color: const Color.fromARGB(255, 187, 161, 211),
                             textColor: Colors.black,
                             fontSize: 15,
-                            flex: 1,
+                            flex: 6,
                           ),
                         ],
                       ),
