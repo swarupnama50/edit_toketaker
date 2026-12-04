@@ -561,7 +561,7 @@ class _SecondScreenState extends State<SecondScreen> {
               .where((file) => file.path.toLowerCase().endsWith('.jpg'))
               .length;
 
-        setState(() {
+      setState(() {
         _currentReceiptBackground = _receiptBackground(existingFiles);
         _receiptNo = existingFiles + 1;
       });
@@ -717,7 +717,6 @@ class _SecondScreenState extends State<SecondScreen> {
     const dateStyle = TextStyle(fontSize: 11);
 
     final dateText = formatDateTime(currentTime, shortYear: true);
-        final dateText = formatDateTime(currentTime, shortYear: true);
 
     // "2. Name" when a name exists, only "2" when it doesn't.
     final receiptTitle =
@@ -765,7 +764,7 @@ class _SecondScreenState extends State<SecondScreen> {
                 children: [
                   SizedBox(width: nameLeft),
                   // Name is cut off if there is no space. Date is never hidden.
-                                Expanded(
+                  Expanded(
                     child: Text(
                       receiptTitle,
                       maxLines: 1,
