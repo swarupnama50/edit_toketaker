@@ -34,26 +34,32 @@ class SecondScreen extends StatefulWidget {
 class _SecondScreenState extends State<SecondScreen> {
   Color _currentReceiptBackground = Colors.white;
   int _receiptNo = 0;
+
   static const String _receiptCounterKey = 'receipt_counter_value';
   static const String _receiptCounterDayKey = 'receipt_counter_day';
+  static const String _trCounterKey = 'receipt_counter_tr_value';
+  static const String _trCounterDayKey = 'receipt_counter_tr_day';
 
   String _dayKey() {
     final n = DateTime.now();
     return '${n.year}-${n.month}-${n.day}';
   }
 
-  // Next number for today. Does not use it up until the image is saved.
+  // FR, SR share one counter. TR has its own counter.
   Future<int> _peekReceiptNo(Directory directory) async {
     final prefs = await SharedPreferences.getInstance();
+    final tr = widget.isTRMode;
     final today = _dayKey();
 
-    if (prefs.getString(_receiptCounterDayKey) == today) {
-      return (prefs.getInt(_receiptCounterKey) ?? 0) + 1;
+    if (prefs.getString(tr ? _trCounterDayKey : _receiptCounterDayKey) ==
+        today) {
+      return (prefs.getInt(tr ? _trCounterKey : _receiptCounterKey) ?? 0) + 1;
     }
 
-    // First save of the day (or first use of this feature):
-    // continue after the receipts already saved today.
+    // First save of the day in this mode: continue after today's images of
+    // the same mode (images with no stored number count as FR, SR).
     final now = DateTime.now();
+    final numbers = await ReceiptNumbers.loadAll();
     final savedToday =
         directory
             .listSync()
@@ -61,9 +67,12 @@ class _SecondScreenState extends State<SecondScreen> {
             .where((f) => f.path.toLowerCase().endsWith('.jpg'))
             .where((f) {
               final m = f.lastModifiedSync();
-              return m.year == now.year &&
+              final sameDay =
+                  m.year == now.year &&
                   m.month == now.month &&
                   m.day == now.day;
+              final fileTr = numbers[ReceiptTotals.nameOf(f)]?.tr ?? false;
+              return sameDay && fileTr == tr;
             })
             .length;
 
@@ -72,8 +81,12 @@ class _SecondScreenState extends State<SecondScreen> {
 
   Future<void> _commitReceiptNo(int no) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_receiptCounterDayKey, _dayKey());
-    await prefs.setInt(_receiptCounterKey, no);
+    final tr = widget.isTRMode;
+    await prefs.setString(
+      tr ? _trCounterDayKey : _receiptCounterDayKey,
+      _dayKey(),
+    );
+    await prefs.setInt(tr ? _trCounterKey : _receiptCounterKey, no);
   }
 
   Color _receiptBackground(int index) {
@@ -658,6 +671,7 @@ class _SecondScreenState extends State<SecondScreen> {
 
       if (saveToApp) {
         await ReceiptTotals.save(fileName, getTotalAmount());
+        await ReceiptNumbers.save(fileName, receiptNo, widget.isTRMode); // NEW
         savedInApp = true;
       }
 
@@ -855,7 +869,7 @@ class _SecondScreenState extends State<SecondScreen> {
                   right: totalRightPad < 0 ? 0 : totalRightPad,
                 ),
                 child: Text(
-                  'Total: ₹ $totalAmount',
+                  'Total ₹ $totalAmount',
                   textAlign: TextAlign.right,
                   style: const TextStyle(
                     fontSize: 18,
@@ -940,7 +954,7 @@ class _SecondScreenState extends State<SecondScreen> {
                     Align(
                       alignment: Alignment.centerRight,
                       child: Text(
-                        'Total: ₹ $totalAmount',
+                        'Total ₹ $totalAmount',
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,

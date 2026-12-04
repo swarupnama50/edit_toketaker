@@ -42,13 +42,73 @@ class ReceiptTotals {
   }
 }
 
+class ReceiptNumber {
+  final int no;
+  final bool tr;
+  const ReceiptNumber(this.no, this.tr);
+
+  // How the number is shown everywhere. Change here to change everywhere.
+  String get label => tr ? 'TR $no' : '$no';
+}
+
+class ReceiptNumbers {
+  static const String _key = 'receipt_numbers';
+
+  static Future<Map<String, ReceiptNumber>> loadAll() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_key);
+    if (raw == null) return {};
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      return decoded.map((k, v) {
+        final list = v as List<dynamic>;
+        return MapEntry(
+          k,
+          ReceiptNumber((list[0] as num).toInt(), list[1] == 1),
+        );
+      });
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> _write(Map<String, ReceiptNumber> all) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _key,
+      jsonEncode(all.map((k, v) => MapEntry(k, [v.no, v.tr ? 1 : 0]))),
+    );
+  }
+
+  static Future<void> save(String fileName, int no, bool tr) async {
+    final all = await loadAll();
+    all[fileName] = ReceiptNumber(no, tr);
+    await _write(all);
+  }
+
+  static Future<void> removeAll(Iterable<String> fileNames) async {
+    final all = await loadAll();
+    for (final n in fileNames) {
+      all.remove(n);
+    }
+    await _write(all);
+  }
+}
+
 /// Caption for each image: its number within its day (1 = first saved that day).
 class ReceiptCaption {
   static Future<List<String>> forFiles(List<File> files) async {
     final cache = <String, List<File>>{};
     final result = <String>[];
+    final numbers = await ReceiptNumbers.loadAll();
 
     for (final file in files) {
+      final saved = numbers[ReceiptTotals.nameOf(file)]; // NEW
+      if (saved != null) {
+        // NEW
+        result.add(saved.label); // NEW
+        continue; // NEW
+      }
       final all =
           cache[file.parent.path] ??= await ReceiptStorage.listJpgs(
             file.parent,

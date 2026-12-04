@@ -125,6 +125,7 @@ class ReceiptStorage {
     }
 
     await ReceiptTotals.removeAll([ReceiptTotals.nameOf(file)]);
+    await ReceiptNumbers.removeAll([ReceiptTotals.nameOf(file)]);
   }
 }
 
@@ -142,6 +143,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
   List<File> _trash = [];
   final Set<String> _selectedPaths = {};
   Map<String, int> _totals = {};
+  Map<String, ReceiptNumber> _numbers = {};
   bool _inTrash = false;
 
   final ScrollController _scroll = ScrollController();
@@ -185,13 +187,39 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
     super.dispose();
   }
 
+  bool _isTR(File f) => _numbers[ReceiptTotals.nameOf(f)]?.tr ?? false;
+
   void _sort(List<File> files) {
-    files.sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
+    files.sort((a, b) {
+      final ma = a.lastModifiedSync();
+      final mb = b.lastModifiedSync();
+
+      // Newest day first.
+      final da = _dateOnly(ma);
+      final db = _dateOnly(mb);
+      if (da != db) return db.compareTo(da);
+
+      // Inside a day: TR first, then FR/SR.
+      final ta = _isTR(a);
+      final tb = _isTR(b);
+      if (ta != tb) return ta ? -1 : 1;
+
+      // Same type: newest first (3, 2, 1).
+      return mb.compareTo(ma);
+    });
   }
 
   Future<void> _loadTotals() async {
     final totals = await ReceiptTotals.loadAll();
-    if (mounted) setState(() => _totals = totals);
+    final numbers = await ReceiptNumbers.loadAll();
+    if (mounted) {
+      setState(() {
+        _totals = totals;
+        _numbers = numbers;
+        _sort(_receipts);
+        _sort(_trash);
+      });
+    }
   }
 
   Future<void> _deleteSelectedForever() async {
@@ -780,7 +808,8 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            '${files.length - index}',
+                            _numbers[ReceiptTotals.nameOf(file)]?.label ??
+                                '${files.length - index}',
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 10,

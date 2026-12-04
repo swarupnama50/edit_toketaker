@@ -44,6 +44,31 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   final ValueNotifier<bool> _kbAmountMode = ValueNotifier<bool>(false);
 
   Timer? _autoTrTimer;
+
+  // Remembers the last text length of each Num box (to know typing vs deleting).
+  final Map<TextEditingController, int> _lastNumLen = {};
+
+  // V pressed in an empty Num box: 45 in the row above becomes 45V.
+  bool _applyVToRowAbove(int index) {
+    if (index <= 0 || index >= numControllers.length) return false;
+
+    final aboveCtrl = numControllers[index - 1];
+    final above = aboveCtrl.text.trim().toUpperCase();
+
+    // Only a plain 2-digit number can become 45V.
+    if (!RegExp(r'^\d{2}$').hasMatch(above)) return false;
+
+    final newValue = '${above}V';
+    aboveCtrl.value = TextEditingValue(
+      text: newValue,
+      selection: TextSelection.collapsed(offset: newValue.length),
+    );
+    _lastNumLen[aboveCtrl] = newValue.length;
+
+    checkDuplicateNumber(newValue, index - 1);
+    return true;
+  }
+
   String _todayKey() {
     final n = DateTime.now();
     return '${n.year}-${n.month}-${n.day}';
@@ -224,6 +249,11 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     if (f == null) return;
 
     final c = _controllerFor(f.type, f.index);
+    // V in an empty Num box fixes the row above (45 -> 45V).
+    if (f.type == 'num' && key == 'V' && c.text.isEmpty) {
+      _applyVToRowAbove(f.index);
+      return;
+    }
 
     if (f.type == 'num') {
       final next = NumKeyboardRules.applyKey(c.text, key);
@@ -342,8 +372,15 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   }
 
   // Same work the Num box's onChanged used to do.
-  void _onNumChanged(int index, String val) {
+  void _onNumChanged(int index, String val, {bool autoJump = true}) {
+    if (index >= numControllers.length) return;
+
+    final ctrl = numControllers[index];
     final value = val.trim().toUpperCase();
+
+    // Jump only while typing, not while deleting.
+    final grew = val.length > (_lastNumLen[ctrl] ?? 0);
+    _lastNumLen[ctrl] = val.length;
 
     if (value.length >= 2 && isValidCompletedNumber(value)) {
       checkDuplicateNumber(value, index);
@@ -352,11 +389,23 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     }
 
     if (val.endsWith(' ')) {
-      handleSpaceInput(numControllers[index], val, index, 'num');
+      handleSpaceInput(ctrl, val, index, 'num');
+      return;
     }
 
     if (val.isEmpty) {
       compactRowsAfterDelete(index);
+      return;
+    }
+
+    // Complete number (45, 4H, AP, 45V ...) -> jump to the Num box below.
+    if (autoJump && grew && isValidCompletedNumber(value)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (index >= numControllers.length) return;
+        if (!numFocusNodes[index].hasFocus) return;
+        moveToNextNum(index);
+      });
     }
   }
 
@@ -1950,6 +1999,16 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     moveToNextField(rowIndex, fieldType);
   }
 
+  // HP, AP, H, E -> light blue. V -> light yellow. Everything else -> black.
+  Color _numTextColor(String text) {
+    final v = text.trim().toUpperCase();
+    if (v.endsWith('V')) return const Color(0xFF335E35); // light green
+    if (v == 'AP' || v == 'HP' || v.endsWith('H') || v.endsWith('E')) {
+      return const Color.fromARGB(255, 10, 67, 133); // dark blue
+    }
+    return Colors.black;
+  }
+
   Widget spaceAwareField({
     required TextEditingController controller,
     required FocusNode focusNode,
@@ -1996,7 +2055,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                 !enabled
                     ? Colors.grey.shade400
                     : isNumber
-                    ? const Color.fromARGB(255, 0, 0, 0)
+                    ? _numTextColor(controller.text)
                     : const Color.fromARGB(255, 0, 0, 0),
           ),
           inputFormatters: inputFormatters,
@@ -2733,6 +2792,14 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                     selection: newValue.selection,
                   );
 
+                  // V in an empty box: 45 above becomes 45V.
+                  if (text == 'V' && oldValue.text.isEmpty) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted) _applyVToRowAbove(index);
+                    });
+                    return oldValue;
+                  }
+
                   if (text.isEmpty || text.endsWith(' ')) {
                     return value;
                   }
@@ -2914,6 +2981,24 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
           ),
         ),
         actions: [
+          ValueListenableBuilder<int>(
+            valueListenable: amountRevision,
+            builder: (context, _, child) {
+              return Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Center(
+                  child: Text(
+                    '₹ ${getTotalAmount()}',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.black87,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 10),
             child: OutlinedButton(
@@ -3023,7 +3108,12 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
             valueListenable: amountRevision,
             builder: (context, _, child) {
               return Container(
-                padding: const EdgeInsets.only(left: 8, right: 0, top: 2, bottom: 2),
+                padding: const EdgeInsets.only(
+                  left: 8,
+                  right: 0,
+                  top: 2,
+                  bottom: 2,
+                ),
                 decoration: const BoxDecoration(
                   color: Colors.white,
                   border: Border(top: BorderSide(color: Color(0xFFE0E3E8))),
@@ -3098,14 +3188,13 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                         ),
                       ),
 
-                      // Total
-                      // Undo / Redo + Total
+                      // Undo / Redo (one cell, same width as the other icons)
                       Expanded(
-                        flex: 2,
                         child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             SizedBox(
-                              width: 40,
+                              width: 28,
                               height: 40,
                               child: IconButton(
                                 tooltip: 'Undo',
@@ -3122,7 +3211,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                               ),
                             ),
                             SizedBox(
-                              width: 40,
+                              width: 28,
                               height: 40,
                               child: IconButton(
                                 tooltip: 'Redo',
@@ -3134,66 +3223,62 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                                 constraints: const BoxConstraints(),
                               ),
                             ),
-                            Expanded(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.center,
-                                child: Text(
-                                  '₹ ${getTotalAmount()}',
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ),
                           ],
                         ),
                       ),
 
-             // Next
-Expanded(
-  flex: 2, // wider; use 3 for even wider
-  child: Padding(
-    padding: const EdgeInsets.only(left: 6),
-    child: SizedBox(
-      height: 40,
-      child: ElevatedButton(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.blue,
-          foregroundColor: Colors.white,
-          disabledBackgroundColor: Colors.grey,
-          disabledForegroundColor: Colors.white,
-          elevation: 1,
-          padding: EdgeInsets.zero,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.horizontal(
-              left: Radius.circular(12),
-            ),
-          ),
-        ),
-        onPressed: canProceed()
-            ? () {
-                if (isTRMode) {
-                  for (int i = 0; i < numControllers.length; i++) {
-                    if (numControllers[i].text.trim().isNotEmpty &&
-                        srControllers[i].text.trim().isEmpty) {
-                      _showAppSnackBar(
-                        'Please fill all TR amount boxes before continuing.',
-                      );
-                      return;
-                    }
-                  }
-                }
+                      // Next
+                      Expanded(
+                        flex: 2, // wider; use 3 for even wider
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 6),
+                          child: SizedBox(
+                            height: 40,
+                            child: ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.blue,
+                                foregroundColor: Colors.white,
+                                disabledBackgroundColor: Colors.grey,
+                                disabledForegroundColor: Colors.white,
+                                elevation: 1,
+                                padding: EdgeInsets.zero,
+                                shape: const RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.horizontal(
+                                    left: Radius.circular(12),
+                                  ),
+                                ),
+                              ),
+                              onPressed:
+                                  canProceed()
+                                      ? () {
+                                        if (isTRMode) {
+                                          for (
+                                            int i = 0;
+                                            i < numControllers.length;
+                                            i++
+                                          ) {
+                                            if (numControllers[i].text
+                                                    .trim()
+                                                    .isNotEmpty &&
+                                                srControllers[i].text
+                                                    .trim()
+                                                    .isEmpty) {
+                                              _showAppSnackBar(
+                                                'Please fill all TR amount boxes before continuing.',
+                                              );
+                                              return;
+                                            }
+                                          }
+                                        }
 
-                goToNextScreen();
-              }
-            : null,
-        child: const Icon(Icons.arrow_forward, size: 22),
-      ),
-    ),
-  ),
-),
+                                        goToNextScreen();
+                                      }
+                                      : null,
+                              child: const Icon(Icons.arrow_forward, size: 22),
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -3218,8 +3303,8 @@ Expanded(
                 child:
                     keyboardVisible
                         ? AppKeyboard(
-                          keyHeight: (MediaQuery.sizeOf(context).height * 0.05)
-                              .clamp(32.0, 40.0),
+                          keyHeight: (MediaQuery.sizeOf(context).height * 0.055)
+                              .clamp(36.0, 44.0),
                           primaryColor: _primaryColor,
                           amountMode: _kbAmountMode.value,
                           onKey: _onKeyboardKey,

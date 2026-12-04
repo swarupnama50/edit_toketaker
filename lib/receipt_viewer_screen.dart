@@ -45,6 +45,17 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
   bool _panelOpen = false;
   final Set<String> _shareSel = {};
   bool _printing = false;
+  Map<String, ReceiptNumber> _numbers = {};
+
+  String _titleText() {
+    final saved =
+        _files.isEmpty
+            ? null
+            : _numbers[ReceiptTotals.nameOf(_files[_currentIndex])];
+    final prefix = widget.isTrash ? 'Trash' : 'Token';
+    if (saved != null) return '$prefix ${saved.label}';
+    return '$prefix ${_files.length - _currentIndex}/${_files.length}';
+  }
 
   @override
   void initState() {
@@ -58,6 +69,9 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
       _files.length,
       (_) => PhotoViewScaleStateController(),
     );
+    ReceiptNumbers.loadAll().then((m) {
+      if (mounted) setState(() => _numbers = m);
+    });
   }
 
   @override
@@ -630,12 +644,7 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
         },
         child: Scaffold(
           appBar: AppBar(
-            title: Text(
-              _panelOpen
-                  ? '$_shareCount selected'
-                  : '${widget.isTrash ? 'Trash' : 'Token'} '
-                      '${_files.length - _currentIndex}/${_files.length}',
-            ),
+            title: Text(_panelOpen ? '$_shareCount selected' : _titleText()),
             actions: [
               // Delete appears on the LEFT of Print when panel slides up.
               if (_panelOpen)
