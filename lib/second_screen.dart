@@ -33,6 +33,7 @@ class SecondScreen extends StatefulWidget {
 
 class _SecondScreenState extends State<SecondScreen> {
   Color _currentReceiptBackground = Colors.white;
+  int _receiptNo = 0;
   Color _receiptBackground(int index) {
     const colors = [
       Color(0xFFFFFFFF), // White (lightest)
@@ -560,8 +561,9 @@ class _SecondScreenState extends State<SecondScreen> {
               .where((file) => file.path.toLowerCase().endsWith('.jpg'))
               .length;
 
-      setState(() {
+        setState(() {
         _currentReceiptBackground = _receiptBackground(existingFiles);
+        _receiptNo = existingFiles + 1;
       });
 
       await WidgetsBinding.instance.endOfFrame;
@@ -715,6 +717,15 @@ class _SecondScreenState extends State<SecondScreen> {
     const dateStyle = TextStyle(fontSize: 11);
 
     final dateText = formatDateTime(currentTime, shortYear: true);
+        final dateText = formatDateTime(currentTime, shortYear: true);
+
+    // "2. Name" when a name exists, only "2" when it doesn't.
+    final receiptTitle =
+        _receiptNo == 0
+            ? widget.name
+            : (widget.name.trim().isEmpty
+                ? '$_receiptNo'
+                : '$_receiptNo. ${widget.name}');
 
     // Name starts exactly above the "Num" text.
     final numW = _textWidth('Num', headerStyle);
@@ -754,9 +765,9 @@ class _SecondScreenState extends State<SecondScreen> {
                 children: [
                   SizedBox(width: nameLeft),
                   // Name is cut off if there is no space. Date is never hidden.
-                  Expanded(
+                                Expanded(
                     child: Text(
-                      widget.name,
+                      receiptTitle,
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.clip,

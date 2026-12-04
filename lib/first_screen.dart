@@ -2014,7 +2014,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
             isDense: true,
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 5,
-              vertical: 6,
+              vertical: 3,
             ),
             prefixStyle: const TextStyle(
               fontSize: 19,
@@ -2709,7 +2709,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     );
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
+      padding: const EdgeInsets.symmetric(vertical: 0),
       child: Row(
         children: [
           Expanded(
@@ -2884,24 +2884,30 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       resizeToAvoidBottomInset: true,
       backgroundColor: _pageColor,
       appBar: AppBar(
+        toolbarHeight: 42, // was 56 (default)
+        leadingWidth: 44,
         leading: IconButton(
           tooltip: 'Menu',
           icon: const Icon(Icons.menu, color: _primaryColor),
+          iconSize: 22,
+          padding: EdgeInsets.zero,
           onPressed: showAppMenu,
         ),
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
+        titleSpacing: 0,
         title: SizedBox(
           width: 150,
-          height: 40,
+          height: 32, // was 40
           child: TextField(
             controller: nameController,
             textAlignVertical: TextAlignVertical.center,
+            style: const TextStyle(fontSize: 15),
             decoration: const InputDecoration(
               hintText: 'Enter name',
-              contentPadding: EdgeInsets.symmetric(horizontal: 10),
+              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 0),
               border: OutlineInputBorder(),
               isDense: true,
             ),
@@ -2909,7 +2915,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.only(right: 10),
             child: OutlinedButton(
               onPressed: () async {
                 final newMode = !isTRMode;
@@ -2930,15 +2936,18 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                 foregroundColor: _primaryColor,
                 backgroundColor: const Color(0xFFF1F6FD),
                 side: const BorderSide(color: Color(0xFFD5E4F8)),
+                minimumSize: const Size(0, 30), // was default 40+
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
               ),
               child: Text(
                 isTRMode ? 'TR' : 'FR, SR',
                 style: const TextStyle(
-                  fontSize: 13,
+                  fontSize: 12,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -2949,7 +2958,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 5),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
             child: Row(
               children: [
                 Expanded(
@@ -3014,13 +3023,13 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
             valueListenable: amountRevision,
             builder: (context, _, child) {
               return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                padding: const EdgeInsets.only(left: 8, right: 0, top: 2, bottom: 2),
                 decoration: const BoxDecoration(
                   color: Colors.white,
                   border: Border(top: BorderSide(color: Color(0xFFE0E3E8))),
                 ),
                 child: SizedBox(
-                  height: 46,
+                  height: 40,
                   child: Row(
                     children: [
                       // Gallery
@@ -3142,49 +3151,49 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                         ),
                       ),
 
-                      // Next
-                      Expanded(
-                        child: Center(
-                          child: SizedBox(
-                            width: 40,
-                            height: 40,
-                            child: FloatingActionButton(
-                              mini: true,
-                              elevation: 1,
-                              backgroundColor:
-                                  canProceed() ? Colors.blue : Colors.grey,
-                              foregroundColor: Colors.white,
-                              onPressed:
-                                  canProceed()
-                                      ? () {
-                                        if (isTRMode) {
-                                          for (
-                                            int i = 0;
-                                            i < numControllers.length;
-                                            i++
-                                          ) {
-                                            if (numControllers[i].text
-                                                    .trim()
-                                                    .isNotEmpty &&
-                                                srControllers[i].text
-                                                    .trim()
-                                                    .isEmpty) {
-                                              _showAppSnackBar(
-                                                'Please fill all TR amount boxes before continuing.',
-                                              );
-                                              return;
-                                            }
-                                          }
-                                        }
+             // Next
+Expanded(
+  flex: 2, // wider; use 3 for even wider
+  child: Padding(
+    padding: const EdgeInsets.only(left: 6),
+    child: SizedBox(
+      height: 40,
+      child: ElevatedButton(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Colors.blue,
+          foregroundColor: Colors.white,
+          disabledBackgroundColor: Colors.grey,
+          disabledForegroundColor: Colors.white,
+          elevation: 1,
+          padding: EdgeInsets.zero,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.horizontal(
+              left: Radius.circular(12),
+            ),
+          ),
+        ),
+        onPressed: canProceed()
+            ? () {
+                if (isTRMode) {
+                  for (int i = 0; i < numControllers.length; i++) {
+                    if (numControllers[i].text.trim().isNotEmpty &&
+                        srControllers[i].text.trim().isEmpty) {
+                      _showAppSnackBar(
+                        'Please fill all TR amount boxes before continuing.',
+                      );
+                      return;
+                    }
+                  }
+                }
 
-                                        goToNextScreen();
-                                      }
-                                      : null,
-                              child: const Icon(Icons.arrow_forward, size: 20),
-                            ),
-                          ),
-                        ),
-                      ),
+                goToNextScreen();
+              }
+            : null,
+        child: const Icon(Icons.arrow_forward, size: 22),
+      ),
+    ),
+  ),
+),
                     ],
                   ),
                 ),
@@ -3209,8 +3218,8 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                 child:
                     keyboardVisible
                         ? AppKeyboard(
-                          keyHeight: (MediaQuery.sizeOf(context).height * 0.065)
-                              .clamp(40.0, 56.0),
+                          keyHeight: (MediaQuery.sizeOf(context).height * 0.05)
+                              .clamp(32.0, 40.0),
                           primaryColor: _primaryColor,
                           amountMode: _kbAmountMode.value,
                           onKey: _onKeyboardKey,

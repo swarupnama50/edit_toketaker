@@ -108,7 +108,7 @@ class AppKeyboard extends StatelessWidget {
     return Expanded(
       flex: flex,
       child: Padding(
-        padding: const EdgeInsets.all(2),
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
         child:
             popup
                 ? _KeyPopup(
@@ -159,7 +159,7 @@ class AppKeyboard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       color: _background,
-      padding: const EdgeInsets.all(4),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
       child: SafeArea(
         top: false,
         child: Column(
@@ -235,7 +235,7 @@ class AppKeyboard extends StatelessWidget {
                   textColor: Colors.white,
                   flex: 2,
                   // two key rows (each keyHeight + 4 padding) minus own 4 padding
-                  height: keyHeight * 2 + 4,
+                  height: keyHeight * 2 + 2,
                 ),
               ],
             ),
