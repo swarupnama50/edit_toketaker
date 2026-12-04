@@ -34,6 +34,48 @@ class SecondScreen extends StatefulWidget {
 class _SecondScreenState extends State<SecondScreen> {
   Color _currentReceiptBackground = Colors.white;
   int _receiptNo = 0;
+  static const String _receiptCounterKey = 'receipt_counter_value';
+  static const String _receiptCounterDayKey = 'receipt_counter_day';
+
+  String _dayKey() {
+    final n = DateTime.now();
+    return '${n.year}-${n.month}-${n.day}';
+  }
+
+  // Next number for today. Does not use it up until the image is saved.
+  Future<int> _peekReceiptNo(Directory directory) async {
+    final prefs = await SharedPreferences.getInstance();
+    final today = _dayKey();
+
+    if (prefs.getString(_receiptCounterDayKey) == today) {
+      return (prefs.getInt(_receiptCounterKey) ?? 0) + 1;
+    }
+
+    // First save of the day (or first use of this feature):
+    // continue after the receipts already saved today.
+    final now = DateTime.now();
+    final savedToday =
+        directory
+            .listSync()
+            .whereType<File>()
+            .where((f) => f.path.toLowerCase().endsWith('.jpg'))
+            .where((f) {
+              final m = f.lastModifiedSync();
+              return m.year == now.year &&
+                  m.month == now.month &&
+                  m.day == now.day;
+            })
+            .length;
+
+    return savedToday + 1;
+  }
+
+  Future<void> _commitReceiptNo(int no) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_receiptCounterDayKey, _dayKey());
+    await prefs.setInt(_receiptCounterKey, no);
+  }
+
   Color _receiptBackground(int index) {
     const colors = [
       Color(0xFFFFFFFF), // White (lightest)
@@ -561,9 +603,11 @@ class _SecondScreenState extends State<SecondScreen> {
               .where((file) => file.path.toLowerCase().endsWith('.jpg'))
               .length;
 
+      final receiptNo = await _peekReceiptNo(directory);
+
       setState(() {
         _currentReceiptBackground = _receiptBackground(existingFiles);
-        _receiptNo = existingFiles + 1;
+        _receiptNo = receiptNo;
       });
 
       await WidgetsBinding.instance.endOfFrame;
@@ -652,7 +696,7 @@ class _SecondScreenState extends State<SecondScreen> {
         _showMessage('Could not save image. ${galleryError ?? ''}'.trim());
         return;
       }
-
+      await _commitReceiptNo(_receiptNo);
       _markSaved();
 
       // View: app copy if it exists, otherwise open the gallery app.
@@ -718,12 +762,12 @@ class _SecondScreenState extends State<SecondScreen> {
 
     final dateText = formatDateTime(currentTime, shortYear: true);
 
-    // "2. Name" when a name exists, only "2" when it doesn't.
+    // "3. Ravi" with a name, "3." without a name.
     final receiptTitle =
         _receiptNo == 0
             ? widget.name
             : (widget.name.trim().isEmpty
-                ? '$_receiptNo'
+                ? '$_receiptNo.'
                 : '$_receiptNo. ${widget.name}');
 
     // Name starts exactly above the "Num" text.
