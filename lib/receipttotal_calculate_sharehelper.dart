@@ -95,41 +95,47 @@ class ReceiptNumbers {
   }
 }
 
+/// Position of a receipt among the saved (not trashed) receipts of its day
+/// and type. Trash/restore changes this. The number printed on the image
+/// does not.
+class ReceiptPosition {
+  static String labelFor(
+    File file,
+    List<File> saved,
+    Map<String, ReceiptNumber> numbers,
+  ) {
+    final tr = numbers[ReceiptTotals.nameOf(file)]?.tr ?? false;
+    final d = file.lastModifiedSync();
+
+    final group =
+        saved.where((f) {
+            final m = f.lastModifiedSync();
+            final fTr = numbers[ReceiptTotals.nameOf(f)]?.tr ?? false;
+            return m.year == d.year &&
+                m.month == d.month &&
+                m.day == d.day &&
+                fTr == tr;
+          }).toList()
+          ..sort(
+            (a, b) => a.lastModifiedSync().compareTo(b.lastModifiedSync()),
+          );
+
+    final i = group.indexWhere((f) => f.path == file.path);
+    final n = i < 0 ? 1 : i + 1;
+    return tr ? 'TR $n' : '$n';
+  }
+}
+
 /// Caption for each image: its number within its day (1 = first saved that day).
 class ReceiptCaption {
   static Future<List<String>> forFiles(List<File> files) async {
-    final cache = <String, List<File>>{};
-    final result = <String>[];
     final numbers = await ReceiptNumbers.loadAll();
-
-    for (final file in files) {
-      final saved = numbers[ReceiptTotals.nameOf(file)]; // NEW
-      if (saved != null) {
-        // NEW
-        result.add(saved.label); // NEW
-        continue; // NEW
-      }
-      final all =
-          cache[file.parent.path] ??= await ReceiptStorage.listJpgs(
-            file.parent,
-          );
-      final date = file.lastModifiedSync();
-
-      final sameDay =
-          all.where((f) {
-              final m = f.lastModifiedSync();
-              return m.year == date.year &&
-                  m.month == date.month &&
-                  m.day == date.day;
-            }).toList()
-            ..sort(
-              (a, b) => a.lastModifiedSync().compareTo(b.lastModifiedSync()),
-            );
-
-      final i = sameDay.indexWhere((f) => f.path == file.path);
-      result.add('${i < 0 ? 1 : i + 1}');
-    }
-    return result;
+    final saved = await ReceiptStorage.listJpgs(
+      await ReceiptStorage.receiptsDir(),
+    );
+    return [
+      for (final file in files) ReceiptPosition.labelFor(file, saved, numbers),
+    ];
   }
 }
 

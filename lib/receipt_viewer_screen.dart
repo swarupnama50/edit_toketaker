@@ -48,13 +48,16 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
   Map<String, ReceiptNumber> _numbers = {};
 
   String _titleText() {
-    final saved =
-        _files.isEmpty
-            ? null
-            : _numbers[ReceiptTotals.nameOf(_files[_currentIndex])];
-    final prefix = widget.isTrash ? 'Trash' : 'Token';
-    if (saved != null) return '$prefix ${saved.label}';
-    return '$prefix ${_files.length - _currentIndex}/${_files.length}';
+    if (_files.isEmpty) return widget.isTrash ? 'Trash' : 'Token';
+    final file = _files[_currentIndex];
+
+    if (widget.isTrash) {
+      final saved = _numbers[ReceiptTotals.nameOf(file)];
+      return saved != null
+          ? 'Trash ${saved.label}'
+          : 'Trash ${_files.length - _currentIndex}/${_files.length}';
+    }
+    return 'Token ${ReceiptPosition.labelFor(file, _files, _numbers)}';
   }
 
   @override

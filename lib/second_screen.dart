@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:gal/gal.dart';
 import 'dart:async';
 import 'dart:io';
@@ -56,27 +58,31 @@ class _SecondScreenState extends State<SecondScreen> {
       return (prefs.getInt(tr ? _trCounterKey : _receiptCounterKey) ?? 0) + 1;
     }
 
-    // First save of the day in this mode: continue after today's images of
-    // the same mode (images with no stored number count as FR, SR).
+    // First save of the day in this mode: continue after the highest number
+    // used today, including images that are in Trash.
     final now = DateTime.now();
     final numbers = await ReceiptNumbers.loadAll();
-    final savedToday =
-        directory
-            .listSync()
-            .whereType<File>()
-            .where((f) => f.path.toLowerCase().endsWith('.jpg'))
-            .where((f) {
-              final m = f.lastModifiedSync();
-              final sameDay =
-                  m.year == now.year &&
-                  m.month == now.month &&
-                  m.day == now.day;
-              final fileTr = numbers[ReceiptTotals.nameOf(f)]?.tr ?? false;
-              return sameDay && fileTr == tr;
-            })
-            .length;
+    final trashDir = Directory('${directory.parent.path}/trash_receipts');
+    final dirs = [directory, if (await trashDir.exists()) trashDir];
 
-    return savedToday + 1;
+    var highest = 0;
+    for (final dir in dirs) {
+      for (final f in dir.listSync().whereType<File>()) {
+        if (!f.path.toLowerCase().endsWith('.jpg')) continue;
+
+        final m = f.lastModifiedSync();
+        final sameDay =
+            m.year == now.year && m.month == now.month && m.day == now.day;
+        if (!sameDay) continue;
+
+        final saved = numbers[ReceiptTotals.nameOf(f)];
+        final fileTr = saved?.tr ?? false;
+        if (fileTr != tr) continue;
+
+        highest = math.max(highest, saved?.no ?? 0);
+      }
+    }
+    return highest + 1;
   }
 
   Future<void> _commitReceiptNo(int no) async {
@@ -670,8 +676,12 @@ class _SecondScreenState extends State<SecondScreen> {
       String? galleryError;
 
       if (saveToApp) {
+        await ReceiptNumbers.save(
+          fileName,
+          receiptNo,
+          widget.isTRMode,
+        ); // first
         await ReceiptTotals.save(fileName, getTotalAmount());
-        await ReceiptNumbers.save(fileName, receiptNo, widget.isTRMode); // NEW
         savedInApp = true;
       }
 

@@ -320,8 +320,16 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
     final files = await ReceiptStorage.listJpgs(
       await ReceiptStorage.receiptsDir(),
     );
-    _sort(files);
-    if (mounted) setState(() => _receipts = files);
+    final numbers = await ReceiptNumbers.loadAll(); // NEW
+    final totals = await ReceiptTotals.loadAll(); // NEW
+    if (mounted) {
+      setState(() {
+        _numbers = numbers; // NEW
+        _totals = totals; // NEW
+        _sort(files);
+        _receipts = files;
+      });
+    }
   }
 
   String _formatReceiptTime(File file) {
@@ -813,8 +821,9 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            _numbers[ReceiptTotals.nameOf(file)]?.label ??
-                                '${files.length - index}',
+                       _inTrash
+    ? (_numbers[ReceiptTotals.nameOf(file)]?.label ?? '–')
+    : ReceiptPosition.labelFor(file, _receipts, _numbers),
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 10,
