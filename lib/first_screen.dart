@@ -3216,13 +3216,13 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                         ),
                       ),
 
-                      // Undo / Redo (one cell, same width as the other icons)
+                      // Undo / Redo
                       Expanded(
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             SizedBox(
-                              width: 34,
+                              width: 30,
                               height: 40,
                               child: IconButton(
                                 tooltip: 'Undo',
@@ -3238,11 +3238,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                                 constraints: const BoxConstraints(),
                               ),
                             ),
-                            const SizedBox(
-                              width: 6,
-                            ), // gap between Undo and Redo
+                            const SizedBox(width: 2), // small gap
                             SizedBox(
-                              width: 34,
+                              width: 30,
                               height: 40,
                               child: IconButton(
                                 tooltip: 'Redo',
@@ -3259,54 +3257,53 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                       ),
 
                       // Next
-                      Expanded(
-                        flex: 3, // wider; use 3 for even wider
-                        child: Padding(
-                          padding: const EdgeInsets.only(left: 4),
-                          child: SizedBox(
-                            height: 40,
-                            child: ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.blue,
-                                foregroundColor: Colors.white,
-                                disabledBackgroundColor: Colors.grey,
-                                disabledForegroundColor: Colors.white,
-                                elevation: 1,
-                                padding: EdgeInsets.zero,
-                                shape: const RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.horizontal(
-                                    left: Radius.circular(12),
-                                  ),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: SizedBox(
+                          width:
+                              84, // change this number to make it wider or shorter
+                          height: 40,
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.blue,
+                              foregroundColor: Colors.white,
+                              disabledBackgroundColor: Colors.grey,
+                              disabledForegroundColor: Colors.white,
+                              elevation: 1,
+                              padding: EdgeInsets.zero,
+                              shape: const RoundedRectangleBorder(
+                                borderRadius: BorderRadius.horizontal(
+                                  left: Radius.circular(12),
                                 ),
                               ),
-                              onPressed:
-                                  canProceed()
-                                      ? () {
-                                        if (isTRMode) {
-                                          for (
-                                            int i = 0;
-                                            i < numControllers.length;
-                                            i++
-                                          ) {
-                                            if (numControllers[i].text
-                                                    .trim()
-                                                    .isNotEmpty &&
-                                                srControllers[i].text
-                                                    .trim()
-                                                    .isEmpty) {
-                                              _showAppSnackBar(
-                                                'Please fill all TR amount boxes before continuing.',
-                                              );
-                                              return;
-                                            }
+                            ),
+                            onPressed:
+                                canProceed()
+                                    ? () {
+                                      if (isTRMode) {
+                                        for (
+                                          int i = 0;
+                                          i < numControllers.length;
+                                          i++
+                                        ) {
+                                          if (numControllers[i].text
+                                                  .trim()
+                                                  .isNotEmpty &&
+                                              srControllers[i].text
+                                                  .trim()
+                                                  .isEmpty) {
+                                            _showAppSnackBar(
+                                              'Please fill all TR amount boxes before continuing.',
+                                            );
+                                            return;
                                           }
                                         }
-
-                                        goToNextScreen();
                                       }
-                                      : null,
-                              child: const Icon(Icons.arrow_forward, size: 22),
-                            ),
+
+                                      goToNextScreen();
+                                    }
+                                    : null,
+                            child: const Icon(Icons.arrow_forward, size: 22),
                           ),
                         ),
                       ),
