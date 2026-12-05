@@ -347,8 +347,13 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
     if (f.type == 'num') {
       final value = numControllers[f.index].text.trim().toUpperCase();
-      if (!isValidCompletedNumber(value)) return;
-      checkDuplicateNumber(value, f.index);
+
+      // Do not navigate when the Num box contains an incomplete value.
+      if (value.isNotEmpty && !isValidCompletedNumber(value)) return;
+
+      if (value.isNotEmpty) {
+        checkDuplicateNumber(value, f.index);
+      }
     }
 
     moveToNextField(f.index, f.type);
@@ -1843,8 +1848,38 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     }
   }
 
+  // When Space is pressed on an empty Num box,
+  // go back to the previous row's first amount box:
+  //   FR/SR mode -> FR box (even if it already has an amount or is empty)
+  //   TR mode    -> TR box (even if it already has an amount or is empty)
+  void _focusPreviousAvailableAmount(int rowIndex) {
+    if (rowIndex <= 0) return;
+
+    final previousIndex = rowIndex - 1;
+
+    // Previous row must have a completed Num (45, 4H, AP, 45V ...).
+    if (!isFirstFilled(previousIndex)) return;
+
+    if (isTRMode) {
+      // TR box is the srControllers box in TR mode.
+      FocusScope.of(context).requestFocus(srFocusNodes[previousIndex]);
+    } else {
+      FocusScope.of(context).requestFocus(frFocusNodes[previousIndex]);
+    }
+  }
+
   void moveToNextField(int rowIndex, String currentField) {
     if (currentField == 'num') {
+      final value = numControllers[rowIndex].text.trim().toUpperCase();
+
+      // Empty Num box: return to the previous row's available amount box.
+      if (!isValidCompletedNumber(value)) {
+        if (value.isEmpty) {
+          _focusPreviousAvailableAmount(rowIndex);
+        }
+        return;
+      }
+
       if (isTRMode) {
         FocusScope.of(context).requestFocus(srFocusNodes[rowIndex]);
       } else {
@@ -1857,20 +1892,12 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       FocusScope.of(context).requestFocus(srFocusNodes[rowIndex]);
       return;
     }
-    if (currentField == 'fr') {
-      FocusScope.of(context).requestFocus(srFocusNodes[rowIndex]);
-      return;
-    }
 
-    // NEW: in FR/SR mode, SR jumps to the row below (FR if empty, else SR).
     if (!isTRMode && currentField == 'sr') {
       _focusBelowFromSr(rowIndex);
       return;
     }
 
-    // After SR/TR, move to the next visible row's Num field.
-
-    // After SR/TR, move to the next visible row's Num field.
     final sortedIndexes = getSortedRowIndexes();
     final position = sortedIndexes.indexOf(rowIndex);
 
@@ -1882,8 +1909,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         return;
       }
     }
-
-    // If there is no next enabled row, leave the current field focused.
   }
 
   void moveToNextNum(int rowIndex) {
@@ -1980,7 +2005,8 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     final upperText = text.toUpperCase();
 
     if (fieldType == 'num') {
-      if (!isValidCompletedNumber(upperText)) {
+      // Allow Space on an empty Num box, but not on an incomplete number.
+      if (upperText.isNotEmpty && !isValidCompletedNumber(upperText)) {
         controller.value = TextEditingValue(
           text: upperText,
           selection: TextSelection.collapsed(offset: upperText.length),
@@ -1988,7 +2014,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         return;
       }
 
-      checkDuplicateNumber(upperText, rowIndex);
+      if (upperText.isNotEmpty) {
+        checkDuplicateNumber(upperText, rowIndex);
+      }
     }
 
     controller.value = TextEditingValue(
@@ -3194,7 +3222,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             SizedBox(
-                              width: 28,
+                              width: 34,
                               height: 40,
                               child: IconButton(
                                 tooltip: 'Undo',
@@ -3210,8 +3238,11 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                                 constraints: const BoxConstraints(),
                               ),
                             ),
+                            const SizedBox(
+                              width: 6,
+                            ), // gap between Undo and Redo
                             SizedBox(
-                              width: 28,
+                              width: 34,
                               height: 40,
                               child: IconButton(
                                 tooltip: 'Redo',
@@ -3229,9 +3260,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
                       // Next
                       Expanded(
-                        flex: 2, // wider; use 3 for even wider
+                        flex: 3, // wider; use 3 for even wider
                         child: Padding(
-                          padding: const EdgeInsets.only(left: 6),
+                          padding: const EdgeInsets.only(left: 4),
                           child: SizedBox(
                             height: 40,
                             child: ElevatedButton(

@@ -739,15 +739,13 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
 
   // ---------- UI ----------
 
-  Widget _buildReceiptGrid(List<File> files) {
+  Widget _buildReceiptGrid(List<File> files, {int crossAxisCount = 3}) {
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       padding: const EdgeInsets.only(bottom: 8),
-      // 3 per row. Change to 2 for even bigger images.
-      // childAspectRatio 1 = width and height are the same (square).
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: crossAxisCount,
         crossAxisSpacing: 0,
         mainAxisSpacing: 0,
         childAspectRatio: 1,
@@ -757,6 +755,9 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
         final file = files[index];
         final selected = _selectedPaths.contains(file.path);
         final cellKey = _cellKeys.putIfAbsent(file.path, () => GlobalKey());
+        // First TR image of the day (TR images are sorted first).
+        final lastTrIndex = files.lastIndexWhere((f) => _isTR(f));
+        final isFirstTr = !_inTrash && lastTrIndex >= 0 && index == lastTrIndex;
 
         return GestureDetector(
           onTap: () {
@@ -773,6 +774,10 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
           onLongPressCancel: _endDrag,
           child: Container(
             key: cellKey,
+            decoration: BoxDecoration(
+              border:
+                  isFirstTr ? Border.all(color: Colors.black, width: 1) : null,
+            ),
             child: AnimatedScale(
               scale: selected ? 0.92 : 1.0,
               duration: const Duration(milliseconds: 150),
@@ -918,7 +923,6 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Fixed height, so the layout does not jump when selecting starts.
         SizedBox(
           height: 48,
           child: Padding(
