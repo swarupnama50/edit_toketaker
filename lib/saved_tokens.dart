@@ -68,25 +68,19 @@ class ReceiptStorage {
     return fileDate.isBefore(today);
   }
 
-  static Future<void> trashOld() async {
-    final files = await listJpgs(await receiptsDir());
+static Future<void> trashOld() async {
+  final files = await listJpgs(await receiptsDir());
 
-    for (final file in files) {
-      try {
-        final marker = File(
-          '${file.parent.path}/${ReceiptTotals.nameOf(file)}.restored',
-        );
-
-        if (await marker.exists()) continue;
-
-        if (isOld(file)) {
-          await moveToTrash(file);
-        }
-      } catch (_) {
-        // Leave file in place if moving fails.
+  for (final file in files) {
+    try {
+      if (isOld(file)) {
+        await moveToTrash(file);
       }
+    } catch (e) {
+      // Leave the file in place if moving fails.
     }
   }
+}
 
   static Future<void> moveToTrash(File file) async {
     final marker = File(
@@ -821,9 +815,15 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                       _inTrash
-    ? (_numbers[ReceiptTotals.nameOf(file)]?.label ?? '–')
-    : ReceiptPosition.labelFor(file, _receipts, _numbers),
+                            _inTrash
+                                ? (_numbers[ReceiptTotals.nameOf(file)]
+                                        ?.label ??
+                                    '–')
+                                : ReceiptPosition.labelFor(
+                                  file,
+                                  _receipts,
+                                  _numbers,
+                                ),
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 10,
