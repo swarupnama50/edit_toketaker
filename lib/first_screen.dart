@@ -3015,13 +3015,29 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: Center(
-                  child: Text(
-                    '₹ ${getTotalAmount()}',
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.black87,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      const Text(
+                        'Total',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.blueGrey,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        '₹ ${getTotalAmount()}',
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.blueGrey,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               );
