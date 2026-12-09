@@ -3041,34 +3041,40 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
           ValueListenableBuilder<int>(
             valueListenable: amountRevision,
             builder: (context, _, child) {
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Center(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      const Text(
-                        'Total',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.blueGrey,
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        '₹ ${getTotalAmount()}',
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.blueGrey,
-                        ),
-                      ),
-                    ],
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 34,
+                    height: 34,
+                    child: IconButton(
+                      tooltip: 'Undo',
+                      focusNode: _undoFocus,
+                      onPressed:
+                          (_undoStack.isNotEmpty || _historyTimer != null)
+                              ? _undo
+                              : null,
+                      icon: const Icon(Icons.undo),
+                      iconSize: 22,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                    ),
                   ),
-                ),
+                  SizedBox(
+                    width: 34,
+                    height: 34,
+                    child: IconButton(
+                      tooltip: 'Redo',
+                      focusNode: _redoFocus,
+                      onPressed: _redoStack.isNotEmpty ? _redo : null,
+                      icon: const Icon(Icons.redo),
+                      iconSize: 22,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
               );
             },
           ),
@@ -3262,43 +3268,35 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                         ),
                       ),
 
-                      // Undo / Redo
+                      // Total
                       Expanded(
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            SizedBox(
-                              width: 30,
-                              height: 40,
-                              child: IconButton(
-                                tooltip: 'Undo',
-                                focusNode: _undoFocus,
-                                onPressed:
-                                    (_undoStack.isNotEmpty ||
-                                            _historyTimer != null)
-                                        ? _undo
-                                        : null,
-                                icon: const Icon(Icons.undo),
-                                iconSize: 20,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(),
-                              ),
+                        child: Center(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text(
+                                  'Total',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.blueGrey,
+                                    height: 1,
+                                  ),
+                                ),
+                                Text(
+                                  '₹ ${getTotalAmount()}',
+                                  style: const TextStyle(
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color.fromARGB(221, 1, 0, 87),
+                                    height: 1.1,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 2), // small gap
-                            SizedBox(
-                              width: 30,
-                              height: 40,
-                              child: IconButton(
-                                tooltip: 'Redo',
-                                focusNode: _redoFocus,
-                                onPressed: _redoStack.isNotEmpty ? _redo : null,
-                                icon: const Icon(Icons.redo),
-                                iconSize: 20,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
 

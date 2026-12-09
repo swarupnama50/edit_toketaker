@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:token_taker/receipttotal_calculate_sharehelper.dart';
 import 'package:token_taker/saved_tokens.dart';
+import 'package:open_filex/open_filex.dart';
 
 /// Everything needed to save a token as an image. Used by FirstScreen.
 class TokenSaver {
@@ -23,6 +24,7 @@ class TokenSaver {
   static const String _trCounterDayKey = 'receipt_counter_tr_day';
   static const String _saveToDeviceGalleryKey = 'save_to_device_gallery';
   static const String _saveDestinationKey = 'save_destination';
+  static const String _colorCounterKey = 'receipt_color_counter';
 
   static bool _busy = false;
 
@@ -144,6 +146,18 @@ class TokenSaver {
       _dayKey(),
     );
     await prefs.setInt(tr ? _trCounterKey : _receiptCounterKey, no);
+  }
+
+  // Goes up by one for every saved image and never goes down,
+  // so deleting images never makes a color repeat.
+  static Future<int> _peekColorIndex() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_colorCounterKey) ?? 0;
+  }
+
+  static Future<void> _commitColorIndex(int index) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_colorCounterKey, index + 1);
   }
 
   static Color _background(int index) {
@@ -282,11 +296,7 @@ class TokenSaver {
 
     try {
       final directory = await ReceiptStorage.receiptsDir();
-      final existingCount =
-          (await ReceiptStorage.listJpgs(directory)).length +
-          (await ReceiptStorage.listJpgs(
-            await ReceiptStorage.trashDir(),
-          )).length;
+      final colorIndex = await _peekColorIndex();
       final receiptNo = await _peekReceiptNo(directory, isTRMode);
 
       if (!context.mounted) return false;
@@ -296,7 +306,7 @@ class TokenSaver {
         name: name,
         isTR: isTRMode,
         receiptNo: receiptNo,
-        background: _background(existingCount),
+        background: _background(colorIndex),
         time: DateTime.now(),
         textScaler: MediaQuery.textScalerOf(context),
       );
@@ -359,7 +369,9 @@ class TokenSaver {
         }
       }
 
-      if (!saveToApp) {
+      // Gallery-only: keep the temp copy so View can open it.
+      // Delete it only if the gallery save failed.
+      if (!saveToApp && !savedInGallery) {
         try {
           if (await file.exists()) await file.delete();
         } catch (_) {}
@@ -371,14 +383,27 @@ class TokenSaver {
       }
 
       await _commitReceiptNo(receiptNo, isTRMode);
+      await _commitColorIndex(colorIndex);
 
       final VoidCallback onView =
           savedInApp
               ? () => _viewSaved(context, file)
               : () async {
                 try {
-                  await Gal.open();
-                } catch (_) {}
+                  final result = await OpenFilex.open(
+                    file.path,
+                    type: 'image/jpeg',
+                  );
+                  // If it could not open (e.g. cache was cleared),
+                  // open the gallery app instead.
+                  if (result.type != ResultType.done) {
+                    await Gal.open();
+                  }
+                } catch (_) {
+                  try {
+                    await Gal.open();
+                  } catch (_) {}
+                }
               };
 
       if (savedInApp && savedInGallery) {

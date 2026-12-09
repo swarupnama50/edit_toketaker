@@ -35,7 +35,7 @@ class TopSnack {
       final box = aboveKey.currentContext?.findRenderObject();
       if (box is RenderBox && box.attached) {
         final y = box.localToGlobal(Offset.zero).dy;
-        bottom = MediaQuery.sizeOf(context).height - y + 8;
+        bottom = MediaQuery.sizeOf(context).height - y + 35;
       }
     }
 
@@ -66,7 +66,7 @@ class TopSnack {
                         ),
                     child: ConstrainedBox(
                       constraints: BoxConstraints(
-                        maxWidth: hasAction ? 320 : 240,
+                        maxWidth: hasAction ? 270 : 240,
                       ),
                       child: Material(
                         color: const Color(0xFF323232),
@@ -86,14 +86,14 @@ class TopSnack {
                                 child: Text(
                                   message,
                                   textAlign: TextAlign.center,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     color: Colors.white,
-                                    fontSize: 13,
+                                    fontSize: hasAction ? 11.5 : 13,
                                   ),
                                 ),
                               ),
                               if (hasAction) ...[
-                                const SizedBox(width: 10),
+                                const SizedBox(width: 12),
                                 Material(
                                   color: const Color(0xFF2878D0),
                                   borderRadius: BorderRadius.circular(8),
@@ -107,8 +107,8 @@ class TopSnack {
                                     },
                                     child: Padding(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 16,
-                                        vertical: 9,
+                                        horizontal: 22,
+                                        vertical: 11,
                                       ),
                                       child: Text(
                                         actionLabel,
