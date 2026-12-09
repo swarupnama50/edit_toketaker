@@ -96,6 +96,8 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   }
 
   bool _checkingAutoTr = false;
+  bool _saving = false;
+  final GlobalKey _bottomBarKey = GlobalKey();
 
   Future<void> _checkAutoTrSchedule() async {
     if (_checkingAutoTr || !_modeLoaded || !mounted) return;
@@ -1279,6 +1281,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         parsedRows.length,
         cancelFocus: _snackCancelFocus,
         pasteFocus: _snackPasteFocus,
+        aboveKey: _bottomBarKey,
       );
 
       if (!mounted) return;
@@ -1988,9 +1991,17 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   void _showAppSnackBar(
     String message, {
     Duration duration = const Duration(seconds: 2),
+    VoidCallback? onView,
   }) {
     if (!mounted) return;
-    TopSnack.show(context, message, duration: duration);
+    TopSnack.show(
+      context,
+      message,
+      duration: duration,
+      actionLabel: onView == null ? null : 'View',
+      onAction: onView,
+      aboveKey: onView == null ? null : _bottomBarKey,
+    );
   }
 
   void handleSpaceInput(
@@ -2735,55 +2746,73 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     }
   }
 
-  // ================= NEXT SCREEN =================
-
-  Future<void> goToNextScreen() async {
-    if (!canProceed()) return;
+  Future<void> _saveToken() async {
+    if (_saving || !canProceed()) return;
 
     final List<Map<String, String>> data = [];
 
     for (int i = 0; i < numControllers.length; i++) {
       final num = numControllers[i].text.trim();
+      if (num.isEmpty) continue;
 
-      if (num.isNotEmpty) {
-        data.add({
-          'num': num,
-          'fr':
-              frControllers[i].text.trim().isEmpty
-                  ? 'Nil'
-                  : frControllers[i].text.trim(),
-          'sr':
-              srControllers[i].text.trim().isEmpty
-                  ? 'Nil'
-                  : srControllers[i].text.trim(),
-        });
+      final fr = frControllers[i].text.trim();
+      final sr = srControllers[i].text.trim();
+
+      if (isTRMode && sr.isEmpty) {
+        _showAppSnackBar('Please fill all TR amount boxes before continuing.');
+        return;
       }
+
+      data.add({
+        'num': num,
+        'fr': fr.isEmpty ? 'Nil' : fr,
+        'sr': sr.isEmpty ? 'Nil' : sr,
+      });
     }
 
     if (data.isEmpty) return;
 
-    hideKeyboard();
-
-    await Navigator.push(
+    // Overlay dialog: keyboard stays open.
+    final ok = await TokenSaver.confirm(
       context,
-      MaterialPageRoute(
-        builder:
-            (context) => SecondScreen(
-              data: data,
-              name: nameController.text.trim(),
-              isTRMode: isTRMode,
-              onSaved: _clearAfterSave,
-            ),
-      ),
+      TokenSaver.total(data, isTRMode),
     );
+    if (!ok || !mounted) return;
+
+    // Spinner starts only after Confirm. Only the bottom bar rebuilds.
+    _saving = true;
+    amountRevision.value++;
+
+    var saved = false;
+    try {
+      saved = await TokenSaver.save(
+        context,
+        data: data,
+        name: nameController.text.trim(),
+        isTRMode: isTRMode,
+        notify: (m, {onView}) {
+          if (onView == null) {
+            _showAppSnackBar(m);
+          } else {
+            Future.delayed(
+              const Duration(milliseconds: 350),
+              () => _showAppSnackBar(
+                m,
+                onView: onView,
+                duration: const Duration(seconds: 5),
+              ),
+            );
+          }
+        },
+      );
+    } finally {
+      _saving = false;
+      if (mounted) amountRevision.value++;
+    }
 
     if (!mounted) return;
-
     await _loadTodayReceiptCount();
-
-    if (!mounted) return;
-
-    hideKeyboard();
+    if (saved) await _clearAfterSave();
   }
 
   // ================= UI =================
@@ -3152,6 +3181,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
             valueListenable: amountRevision,
             builder: (context, _, child) {
               return Container(
+                key: _bottomBarKey,
                 padding: const EdgeInsets.only(
                   left: 8,
                   right: 0,
@@ -3293,33 +3323,31 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                                 ),
                               ),
                             ),
-                            onPressed:
-                                canProceed()
-                                    ? () {
-                                      if (isTRMode) {
-                                        for (
-                                          int i = 0;
-                                          i < numControllers.length;
-                                          i++
-                                        ) {
-                                          if (numControllers[i].text
-                                                  .trim()
-                                                  .isNotEmpty &&
-                                              srControllers[i].text
-                                                  .trim()
-                                                  .isEmpty) {
-                                            _showAppSnackBar(
-                                              'Please fill all TR amount boxes before continuing.',
-                                            );
-                                            return;
-                                          }
-                                        }
-                                      }
-
-                                      goToNextScreen();
-                                    }
-                                    : null,
-                            child: const Icon(Icons.arrow_forward, size: 22),
+                            onPressed: canProceed() ? _saveToken : null,
+                            child:
+                                _saving
+                                    ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                    : const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.save_alt, size: 20),
+                                        SizedBox(width: 4),
+                                        Text(
+                                          'Save',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                           ),
                         ),
                       ),

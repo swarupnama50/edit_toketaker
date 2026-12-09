@@ -1,5 +1,5 @@
 import 'dart:async';
-
+import 'package:token_taker/top_snack.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Reads pasted text (WhatsApp messages, typed lists) into token rows,
@@ -52,12 +52,49 @@ class PasteTokenData {
     required bool isTRMode,
     int maxRows = 200,
   }) {
-    final text = rawText.replaceAll(_whatsappHeader, '\n');
+    // \u0001 marks where one WhatsApp message ends and the next begins.
+    final text = rawText.replaceAll(_whatsappHeader, '\n\u0001\n');
     if (text.trim().isEmpty) return [];
 
     final parsedRows = <Map<String, String>>[];
 
-    for (final line in text.split(RegExp(r'\r?\n'))) {
+    // "sr" must not touch other letters, but may touch digits ("56-5sr").
+    final srWord = RegExp(r'(?<![A-Za-z])sr(?![A-Za-z])', caseSensitive: false);
+    // A line that contains only "sr" (symbols allowed).
+    final srAlone = RegExp(r'^\W*sr\W*$', caseSensitive: false);
+    final digit = RegExp(r'\d');
+
+    // Each line is paired with "is this line SR?"
+    final lines = <MapEntry<String, bool>>[];
+    for (final block in text.split('\u0001')) {
+      final blockLines = block.split(RegExp(r'\r?\n'));
+
+      // First line index that counts as SR (length = no SR at all).
+      int srFrom = blockLines.length;
+
+      final s = blockLines.indexWhere((l) => srWord.hasMatch(l));
+      if (s != -1) {
+        if (!srAlone.hasMatch(blockLines[s].trim())) {
+          // "56-5sr" or "45-15sr": this line and every line below.
+          srFrom = s;
+        } else {
+          // "sr" on its own line.
+          final hasLinesBelow = blockLines
+              .skip(s + 1)
+              .any((l) => digit.hasMatch(l));
+          // Lines below it -> only those. Nothing below -> all lines above.
+          srFrom = hasLinesBelow ? s + 1 : 0;
+        }
+      }
+
+      for (int i = 0; i < blockLines.length; i++) {
+        lines.add(MapEntry(blockLines[i], i >= srFrom));
+      }
+    }
+
+    for (final entry in lines) {
+      final line = entry.key;
+      final blockSr = entry.value;
       final trimmed = line.trim();
       if (trimmed.isEmpty) continue;
       if (_totalLine.hasMatch(trimmed)) continue;
@@ -156,11 +193,15 @@ class PasteTokenData {
       }
 
       String? pendingLabel;
+      // True when the previous token was an amount with no label yet,
+      // so a label written after it ("96-10 sr") applies to that amount.
+      bool lastWasUnlabelled = compactAmount != null;
 
       for (int i = next; i < tokens.length; i++) {
         final t = tokens[i];
 
         if (_digitsOnly.hasMatch(t)) {
+          lastWasUnlabelled = false;
           if (_validAmount(t)) {
             if (pendingLabel == 'FR') {
               frLabel = t;
@@ -170,12 +211,25 @@ class PasteTokenData {
               trLabel = t;
             } else {
               unlabelled.add(t);
+              lastWasUnlabelled = true;
             }
           }
           pendingLabel = null;
         } else {
-          // Words are ignored, except FR / SR / TR labels.
-          pendingLabel = (t == 'FR' || t == 'SR' || t == 'TR') ? t : null;
+          final isLabel = t == 'FR' || t == 'SR' || t == 'TR';
+
+          if (isLabel && lastWasUnlabelled && unlabelled.isNotEmpty) {
+            // Label after the amount: "96-10 sr"
+            final amount = unlabelled.removeLast();
+            if (t == 'FR') frLabel = amount;
+            if (t == 'SR') srLabel = amount;
+            if (t == 'TR') trLabel = amount;
+            pendingLabel = null;
+          } else {
+            // Label before the amount: "sr 10"
+            pendingLabel = isLabel ? t : null;
+          }
+          lastWasUnlabelled = false;
         }
       }
 
@@ -194,6 +248,8 @@ class PasteTokenData {
         sr = srLabel ?? '';
 
         final rest = List<String>.from(unlabelled);
+        // The message has "sr" somewhere: its plain amounts go to SR.
+        if (blockSr && sr.isEmpty && rest.isNotEmpty) sr = rest.removeAt(0);
         if (fr.isEmpty && rest.isNotEmpty) fr = rest.removeAt(0);
         if (sr.isEmpty && rest.isNotEmpty) sr = rest.removeAt(0);
       }
@@ -206,84 +262,123 @@ class PasteTokenData {
     return parsedRows;
   }
 
-  /// Snackbar "Add N rows below?" with Cancel / Paste.
-  /// Timeout or being replaced by another snackbar counts as Cancel.
+  /// "Add N rows below?" with Cancel / Paste, shown just above [aboveKey]
+  /// (the bottom bar), with any keyboard. Timeout counts as Cancel.
   static Future<bool> confirm(
     BuildContext context,
     int rowCount, {
     FocusNode? cancelFocus,
     FocusNode? pasteFocus,
+    GlobalKey? aboveKey,
   }) {
     final completer = Completer<bool>();
-    final messenger = ScaffoldMessenger.of(context);
+    final overlay = Overlay.of(context, rootOverlay: true);
 
-    messenger.hideCurrentSnackBar();
+    TopSnack.hide();
 
-    final controller = messenger.showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 8),
-        behavior: SnackBarBehavior.floating,
-        // Bigger side margins = narrower snackbar.
-        margin: const EdgeInsets.fromLTRB(40, 0, 40, 100),
-        padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
-        content: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Add $rowCount ${rowCount == 1 ? 'row' : 'rows'} below?',
-                style: const TextStyle(fontSize: 13),
-              ),
-            ),
-            TextButton(
-              focusNode: cancelFocus,
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                minimumSize: const Size(0, 32),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              onPressed: () {
-                if (!completer.isCompleted) completer.complete(false);
-                messenger.hideCurrentSnackBar();
-              },
-              child: const Text(
-                'Cancel',
-                style: TextStyle(color: Colors.white70, fontSize: 12),
-              ),
-            ),
-            const SizedBox(width: 4),
-            // Paste button: bigger and filled, so it stands out.
-            ElevatedButton(
-              focusNode: pasteFocus,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF8AB8F0),
-                foregroundColor: Colors.black,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 10,
+    double bottom = 100;
+    final box = aboveKey?.currentContext?.findRenderObject();
+    if (box is RenderBox && box.attached) {
+      final y = box.localToGlobal(Offset.zero).dy;
+      bottom = MediaQuery.sizeOf(context).height - y + 8;
+    }
+
+    late OverlayEntry entry;
+    Timer? timer;
+
+    void close(bool value) {
+      if (completer.isCompleted) return;
+      timer?.cancel();
+      entry.remove();
+      entry.dispose();
+      completer.complete(value);
+    }
+
+    entry = OverlayEntry(
+      builder:
+          (_) => Positioned(
+            left: 0,
+            right: 0,
+            bottom: bottom,
+            child: SwipeDismiss(
+              onDismiss: () => close(false),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 320),
+                  child: Material(
+                    color: const Color(0xFF323232),
+                    elevation: 4,
+                    borderRadius: BorderRadius.circular(10),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              'Add $rowCount ${rowCount == 1 ? 'row' : 'rows'} below?',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          TextButton(
+                            focusNode: cancelFocus,
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              minimumSize: const Size(0, 32),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () => close(false),
+                            child: const Text(
+                              'Cancel',
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          ElevatedButton(
+                            focusNode: pasteFocus,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF8AB8F0),
+                              foregroundColor: Colors.black,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 22,
+                                vertical: 10,
+                              ),
+                              minimumSize: const Size(80, 40),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            onPressed: () => close(true),
+                            child: const Text(
+                              'Paste',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-                minimumSize: const Size(80, 40),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              onPressed: () {
-                if (!completer.isCompleted) completer.complete(true);
-                messenger.hideCurrentSnackBar();
-              },
-              child: const Text(
-                'Paste',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
             ),
-          ],
-        ),
-      ),
+          ),
     );
 
-    controller.closed.then((_) {
-      if (!completer.isCompleted) completer.complete(false);
-    });
+    overlay.insert(entry);
+    timer = Timer(const Duration(seconds: 8), () => close(false));
 
     return completer.future;
   }
