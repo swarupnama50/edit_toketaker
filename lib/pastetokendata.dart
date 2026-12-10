@@ -45,6 +45,111 @@ class PasteTokenData {
         !t.startsWith('0');
   }
 
+  static final RegExp _srWord = RegExp(
+    r'(?<![A-Za-z])sr(?![A-Za-z])',
+    caseSensitive: false,
+  );
+  static final RegExp _frWord = RegExp(
+    r'(?<![A-Za-z])fr(?![A-Za-z])',
+    caseSensitive: false,
+  );
+  static final RegExp _labelAlone = RegExp(
+    r'^\W*(fr|sr|tr)\W*$',
+    caseSensitive: false,
+  );
+  static final RegExp _hasDigit = RegExp(r'\d');
+
+  /// Returns, for every line of one block, whether it belongs to SR (true) or FR (false).
+  ///
+  /// [isMessage] is true when the block is one WhatsApp message (it came after a
+  /// "[10/12, 2:25 pm] Name:" separator).
+  static List<bool> _sectionLabels(
+    List<String> lines, {
+    required bool isMessage,
+  }) {
+    final n = lines.length;
+    final result = List<bool>.filled(n, false);
+
+    // ---- WhatsApp message: "sr" anywhere inside it -> whole message SR.
+    //      Nothing or only "fr" -> whole message FR.
+    if (isMessage) {
+      final hasSr = lines.any(_srWord.hasMatch);
+      final hasFr = lines.any(_frWord.hasMatch);
+      if (!hasSr) return result;
+      if (!hasFr) return List<bool>.filled(n, true);
+      // both fr and sr in the same message: fall through to section logic
+    }
+
+    // ---- Standalone label lines ("fr" / "sr" on a line of their own).
+    final alone = <int>[];
+    for (int i = 0; i < n; i++) {
+      final m = _labelAlone.firstMatch(lines[i].trim());
+      if (m != null && m.group(1)!.toLowerCase() != 'tr') alone.add(i);
+    }
+
+    if (alone.isNotEmpty) {
+      bool isSrAt(int i) => _srWord.hasMatch(lines[i]);
+
+      final rowsBefore = lines.take(alone.first).any(_hasDigit.hasMatch);
+      final rowsAfter = lines.skip(alone.last + 1).any(_hasDigit.hasMatch);
+
+      if (rowsBefore && !rowsAfter) {
+        // Label AFTER its rows (footer):  rows / fr / rows / sr
+        var start = 0;
+        for (final idx in alone) {
+          for (int j = start; j <= idx; j++) {
+            result[j] = isSrAt(idx);
+          }
+          start = idx + 1;
+        }
+      } else {
+        // Label BEFORE its rows (header):  fr / rows / sr / rows
+        // Rows above the first label stay FR.
+        for (int k = 0; k < alone.length; k++) {
+          final start = alone[k] + 1;
+          final end = k + 1 < alone.length ? alone[k + 1] : n;
+          for (int j = start; j < end; j++) {
+            result[j] = isSrAt(alone[k]);
+          }
+        }
+      }
+      return result;
+    }
+
+    // ---- Inline labels ("47-25fr", "56-10sr").
+    // A row without a label takes the label of the row above it;
+    // rows before the first label take the first label below them.
+    final labels = List<bool?>.filled(n, null);
+    for (int i = 0; i < n; i++) {
+      if (!_hasDigit.hasMatch(lines[i])) continue;
+      if (_srWord.hasMatch(lines[i])) {
+        labels[i] = true;
+      } else if (_frWord.hasMatch(lines[i])) {
+        labels[i] = false;
+      }
+    }
+    bool? current;
+    for (int i = 0; i < n; i++) {
+      if (labels[i] != null) {
+        current = labels[i];
+      } else if (current != null) {
+        labels[i] = current;
+      }
+    }
+    current = null;
+    for (int i = n - 1; i >= 0; i--) {
+      if (labels[i] != null) {
+        current = labels[i];
+      } else if (current != null) {
+        labels[i] = current;
+      }
+    }
+    for (int i = 0; i < n; i++) {
+      result[i] = labels[i] ?? false;
+    }
+    return result;
+  }
+
   /// Turns pasted text into rows of {'num', 'fr', 'sr'}.
   /// In TR mode the amount is always put in 'sr' (the TR box).
   static List<Map<String, String>> parse(
@@ -58,37 +163,42 @@ class PasteTokenData {
 
     final parsedRows = <Map<String, String>>[];
 
-    // "sr" must not touch other letters, but may touch digits ("56-5sr").
-    final srWord = RegExp(r'(?<![A-Za-z])sr(?![A-Za-z])', caseSensitive: false);
-    // A line that contains only "sr" (symbols allowed).
-    final srAlone = RegExp(r'^\W*sr\W*$', caseSensitive: false);
-    final digit = RegExp(r'\d');
+    // "Fr. total,325" / "Sr. total,400" label the rows above them.
+    final footer = RegExp(r'^\s*(fr|sr|tr)\b\W*total', caseSensitive: false);
 
-    // Each line is paired with "is this line SR?"
+    final isWhatsapp = text.contains('\u0001');
+
     final lines = <MapEntry<String, bool>>[];
     for (final block in text.split('\u0001')) {
       final blockLines = block.split(RegExp(r'\r?\n'));
 
-      // First line index that counts as SR (length = no SR at all).
-      int srFrom = blockLines.length;
-
-      final s = blockLines.indexWhere((l) => srWord.hasMatch(l));
-      if (s != -1) {
-        if (!srAlone.hasMatch(blockLines[s].trim())) {
-          // "56-5sr" or "45-15sr": this line and every line below.
-          srFrom = s;
-        } else {
-          // "sr" on its own line.
-          final hasLinesBelow = blockLines
-              .skip(s + 1)
-              .any((l) => digit.hasMatch(l));
-          // Lines below it -> only those. Nothing below -> all lines above.
-          srFrom = hasLinesBelow ? s + 1 : 0;
-        }
-      }
+      // Footer-based labelling.
+      final isSrLine = List<bool>.filled(blockLines.length, false);
+      var sectionStart = 0;
+      var usedFooter = false;
 
       for (int i = 0; i < blockLines.length; i++) {
-        lines.add(MapEntry(blockLines[i], i >= srFrom));
+        final m = footer.firstMatch(blockLines[i].trim());
+        if (m == null) continue;
+        usedFooter = true;
+        final isSr = m.group(1)!.toLowerCase() == 'sr';
+        for (int j = sectionStart; j < i; j++) {
+          isSrLine[j] = isSr;
+        }
+        sectionStart = i + 1;
+      }
+
+      if (usedFooter) {
+        for (int i = 0; i < blockLines.length; i++) {
+          lines.add(MapEntry(blockLines[i], isSrLine[i]));
+        }
+        continue;
+      }
+
+      // No footer total: decide FR / SR with the new rules.
+      final isSrBlockLine = _sectionLabels(blockLines, isMessage: isWhatsapp);
+      for (int i = 0; i < blockLines.length; i++) {
+        lines.add(MapEntry(blockLines[i], isSrBlockLine[i]));
       }
     }
 
