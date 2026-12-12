@@ -3,6 +3,8 @@ package com.example.token_taker
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -11,6 +13,7 @@ import java.io.File
 
 class MainActivity : FlutterActivity() {
     private val channelName = "token_taker/whatsapp"
+    private val printerChannel = "token_taker/btprinter"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -29,6 +32,32 @@ class MainActivity : FlutterActivity() {
                 } else {
                     result.notImplemented()
                 }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, printerChannel)
+            .setMethodCallHandler { call, result ->
+                val main = Handler(Looper.getMainLooper())
+                Thread {
+                    try {
+                        when (call.method) {
+                            "connect" -> {
+                                val err = BtPrinter.connect(call.argument<String>("mac")!!)
+                                main.post { result.success(err) }
+                            }
+                            "write" -> {
+                                BtPrinter.write(call.argument<ByteArray>("data")!!)
+                                main.post { result.success(true) }
+                            }
+                            "close" -> {
+                                BtPrinter.close()
+                                main.post { result.success(true) }
+                            }
+                            else -> main.post { result.notImplemented() }
+                        }
+                    } catch (e: Exception) {
+                        main.post { result.error("BT", e.message, null) }
+                    }
+                }.start()
             }
     }
 
@@ -76,7 +105,6 @@ class MainActivity : FlutterActivity() {
         intent.setPackage(pkg)
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
-        // Write the image number as the caption in WhatsApp.
         if (texts.isNotEmpty()) {
             if (uris.size == 1) {
                 intent.putExtra(Intent.EXTRA_TEXT, texts[0])
@@ -88,7 +116,6 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        // Opens that chat directly. Without it, WhatsApp shows its contact list.
         if (phone.isNotEmpty()) {
             intent.putExtra("jid", "$phone@s.whatsapp.net")
         }

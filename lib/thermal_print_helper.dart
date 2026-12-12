@@ -1,7 +1,8 @@
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:typed_data';
+import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:esc_pos_utils_plus/esc_pos_utils_plus.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart' show FlutterBluePlus;
 import 'package:image/image.dart' as img;
@@ -24,6 +25,13 @@ class ThermalPrinterService {
   static const String _nameKey = 'bt_printer_name';
   static const String _addressKey = 'bt_printer_address';
 
+  // Tuning values for cheap 58 mm printers.
+  static const int _bandRows = 96; // image rows sent per raster command
+  static const int _chunkBytes = 512; // bytes per Bluetooth write
+  static const int _chunkDelayMs = 25; // pause between writes
+  static const int _blackThreshold = 150; // higher = darker print
+  static const MethodChannel _bt = MethodChannel('token_taker/btprinter');
+  static String _lastError = '';
   static bool get isSupported => Platform.isAndroid;
 
   /// Audio devices are never printers.
@@ -47,9 +55,6 @@ class ThermalPrinterService {
     return result.values.every((s) => s.isGranted || s.isLimited);
   }
 
-  /// Call before printing. If Bluetooth is off, Android shows its own
-  /// "turn on Bluetooth" prompt. No need to open Settings.
-  /// Returns false if printing should stop.
   static Future<bool> ensureBluetoothOn(
     BuildContext context, {
     void Function(String message)? notify,
@@ -68,7 +73,6 @@ class ThermalPrinterService {
       return false;
     }
 
-    // Wait until it is really on.
     for (var i = 0; i < 20; i++) {
       if (await PrintBluetoothThermal.bluetoothEnabled) return true;
       await Future.delayed(const Duration(milliseconds: 300));
@@ -108,7 +112,6 @@ class ThermalPrinterService {
     return all.where((d) => !_isAudioDevice(d.name)).toList();
   }
 
-  /// Shown only the first time (or on long-press). The choice is saved.
   static Future<PrinterConfig?> pickPrinter(BuildContext context) async {
     final saved = await loadConfig();
     final printers = await _pairedPrinters();
@@ -170,22 +173,52 @@ class ThermalPrinterService {
 
   // ---------- PRINT ----------
 
-  /// Converts the JPG to a 384-dot wide image (58 mm printers print 384 dots).
+  /// 384 dots wide, pure black and white (coloured backgrounds become white).
   static Future<Uint8List> _prepareImage(File file) async {
     final bytes = await file.readAsBytes();
 
-    // Heavy image work runs in the background so the screen does not freeze.
     return Isolate.run(() {
       final decoded = img.decodeImage(bytes);
       if (decoded == null) throw Exception('Could not read the image.');
 
-      final resized = img.copyResize(
-        decoded,
-        width: 384,
-        interpolation: img.Interpolation.average,
+      final gray = img.grayscale(
+        img.copyResize(
+          decoded,
+          width: 384,
+          interpolation: img.Interpolation.average,
+        ),
       );
-      return img.encodePng(img.grayscale(resized));
+
+      for (final p in gray) {
+        final v = p.r >= _blackThreshold ? 255 : 0;
+        p.setRgb(v, v, v);
+      }
+      return img.encodePng(gray);
     });
+  }
+
+  static Future<void> _writeSlowly(List<int> data) async {
+    for (var i = 0; i < data.length; i += _chunkBytes) {
+      final end = math.min(i + _chunkBytes, data.length);
+      await _bt.invokeMethod('write', {
+        'data': Uint8List.fromList(data.sublist(i, end)),
+      });
+      await Future.delayed(const Duration(milliseconds: _chunkDelayMs));
+    }
+  }
+
+  static Future<bool> _connectWithRetry(String mac) async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        final err = await _bt.invokeMethod<String>('connect', {'mac': mac});
+        if (err == null) return true;
+        _lastError = err;
+      } catch (e) {
+        _lastError = '$e';
+      }
+      await Future.delayed(const Duration(seconds: 1));
+    }
+    return false;
   }
 
   static Future<void> printFile(File file, PrinterConfig config) async {
@@ -196,27 +229,39 @@ class ThermalPrinterService {
     final profile = await CapabilityProfile.load();
     final generator = Generator(PaperSize.mm58, profile);
 
-    final data = <int>[...generator.imageRaster(image), ...generator.feed(3)];
-
     try {
-      final connected = await PrintBluetoothThermal.connect(
-        macPrinterAddress: config.address,
-      ).timeout(const Duration(seconds: 15), onTimeout: () => false);
+      final connected = await _connectWithRetry(config.address);
 
       if (!connected) {
         throw Exception(
-          'Could not connect to ${config.name}. Check that it is on and '
-          'nearby. Long-press the print icon to choose another printer.',
+          'Could not connect to ${config.name} ($_lastError). Close Vyapar and '
+          'RawBT, and restart the printer.',
         );
       }
 
-      final ok = await PrintBluetoothThermal.writeBytes(data);
-      if (!ok) throw Exception('The printer did not accept the data.');
+      await _writeSlowly(generator.reset());
 
-      // Let the printer finish receiving before the link is closed.
-      await Future.delayed(const Duration(seconds: 1));
+      // Send the image in bands so the printer buffer never overflows.
+      for (var y = 0; y < image.height; y += _bandRows) {
+        final h = math.min(_bandRows, image.height - y);
+        final band = img.copyCrop(
+          image,
+          x: 0,
+          y: y,
+          width: image.width,
+          height: h,
+        );
+        await _writeSlowly(generator.imageRaster(band));
+      }
+
+      await _writeSlowly(generator.feed(3));
+
+      // Let the paper finish before closing the link.
+      await Future.delayed(Duration(milliseconds: 1500 + image.height * 6));
     } finally {
-      await PrintBluetoothThermal.disconnect;
+      try {
+        await _bt.invokeMethod('close');
+      } catch (_) {}
     }
   }
 }
