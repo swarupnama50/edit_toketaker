@@ -190,12 +190,7 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
         if (config == null) return;
       }
 
-      for (var i = 0; i < selected.length; i++) {
-        await ThermalPrinterService.printFile(selected[i], config);
-        if (i < selected.length - 1) {
-          await Future.delayed(const Duration(seconds: 2));
-        }
-      }
+      await ThermalPrinterService.printFiles(selected, config);
       if (mounted) TopSnack.show(context, 'Printing successful.');
     } catch (e) {
       if (mounted) {

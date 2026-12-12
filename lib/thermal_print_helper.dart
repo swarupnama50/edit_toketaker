@@ -29,7 +29,7 @@ class ThermalPrinterService {
   static const int _bandRows = 96; // image rows sent per raster command
   static const int _chunkBytes = 512; // bytes per Bluetooth write
   static const int _chunkDelayMs = 25; // pause between writes
-  static const int _blackThreshold = 150; // higher = darker print
+  static const int _blackThreshold = 120; // lower = thinner text
   static const MethodChannel _bt = MethodChannel('token_taker/btprinter');
   static String _lastError = '';
   static bool get isSupported => Platform.isAndroid;
@@ -221,17 +221,23 @@ class ThermalPrinterService {
     return false;
   }
 
-  static Future<void> printFile(File file, PrinterConfig config) async {
-    final png = await _prepareImage(file);
-    final image = img.decodePng(png);
-    if (image == null) throw Exception('Could not read the image.');
+  static Future<void> printFile(File file, PrinterConfig config) =>
+      printFiles([file], config);
+
+  static Future<void> printFiles(List<File> files, PrinterConfig config) async {
+    // Prepare all images first, before connecting.
+    final images = <img.Image>[];
+    for (final f in files) {
+      final image = img.decodePng(await _prepareImage(f));
+      if (image == null) throw Exception('Could not read the image.');
+      images.add(image);
+    }
 
     final profile = await CapabilityProfile.load();
     final generator = Generator(PaperSize.mm58, profile);
 
     try {
       final connected = await _connectWithRetry(config.address);
-
       if (!connected) {
         throw Exception(
           'Could not connect to ${config.name} ($_lastError). Close Vyapar and '
@@ -241,23 +247,26 @@ class ThermalPrinterService {
 
       await _writeSlowly(generator.reset());
 
-      // Send the image in bands so the printer buffer never overflows.
-      for (var y = 0; y < image.height; y += _bandRows) {
-        final h = math.min(_bandRows, image.height - y);
-        final band = img.copyCrop(
-          image,
-          x: 0,
-          y: y,
-          width: image.width,
-          height: h,
-        );
-        await _writeSlowly(generator.imageRaster(band));
+      for (final image in images) {
+        for (var y = 0; y < image.height; y += _bandRows) {
+          final h = math.min(_bandRows, image.height - y);
+          final band = img.copyCrop(
+            image,
+            x: 0,
+            y: y,
+            width: image.width,
+            height: h,
+          );
+          await _writeSlowly(generator.imageRaster(band));
+        }
+        await _writeSlowly(generator.feed(3));
+        await Future.delayed(const Duration(milliseconds: 300));
       }
 
-      await _writeSlowly(generator.feed(3));
-
-      // Let the paper finish before closing the link.
-      await Future.delayed(Duration(milliseconds: 1500 + image.height * 6));
+      // Let the last paper finish before closing the link.
+      await Future.delayed(
+        Duration(milliseconds: 800 + images.last.height * 2),
+      );
     } finally {
       try {
         await _bt.invokeMethod('close');

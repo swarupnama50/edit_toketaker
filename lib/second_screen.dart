@@ -24,7 +24,7 @@ class TokenSaver {
   static const String _trCounterDayKey = 'receipt_counter_tr_day';
   static const String _saveToDeviceGalleryKey = 'save_to_device_gallery';
   static const String _saveDestinationKey = 'save_destination';
-  static const String _colorCounterKey = 'receipt_color_counter';
+  // static const String _colorCounterKey = 'receipt_color_counter';
 
   static bool _busy = false;
 
@@ -150,30 +150,30 @@ class TokenSaver {
 
   // Goes up by one for every saved image and never goes down,
   // so deleting images never makes a color repeat.
-  static Future<int> _peekColorIndex() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getInt(_colorCounterKey) ?? 0;
-  }
+  // static Future<int> _peekColorIndex() async {
+  //   final prefs = await SharedPreferences.getInstance();
+  //   return prefs.getInt(_colorCounterKey) ?? 0;
+  // }
 
-  static Future<void> _commitColorIndex(int index) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_colorCounterKey, index + 1);
-  }
+  // static Future<void> _commitColorIndex(int index) async {
+  //   final prefs = await SharedPreferences.getInstance();
+  //   await prefs.setInt(_colorCounterKey, index + 1);
+  // }
 
-  static Color _background(int index) {
-    const colors = [
-      Color(0xFFFFFFFF),
-      Color(0xFFFFF59D),
-      Color(0xFFA5D6A7),
-      Color(0xFF90CAF9),
-      Color(0xFFFFCC80),
-      Color(0xFFCE93D8),
-      Color(0xFFEF9A9A),
-      Color(0xFFB0BEC5),
-      Color(0xFF80DEEA),
-    ];
-    return colors[index % colors.length];
-  }
+  // static Color _background(int index) {
+  //   const colors = [
+  //     Color(0xFFFFFFFF),
+  //     Color(0xFFFFF59D),
+  //     Color(0xFFA5D6A7),
+  //     Color(0xFF90CAF9),
+  //     Color(0xFFFFCC80),
+  //     Color(0xFFCE93D8),
+  //     Color(0xFFEF9A9A),
+  //     Color(0xFFB0BEC5),
+  //     Color(0xFF80DEEA),
+  //   ];
+  //   return colors[index % colors.length];
+  // }
 
   // 0 = app only, 1 = device gallery only, 2 = both
   static Future<int> _loadSaveDestination() async {
@@ -218,7 +218,7 @@ class TokenSaver {
         return null;
       }
 
-      final image = await boundary.toImage(pixelRatio: 3.0);
+      final image = await boundary.toImage(pixelRatio: 2.0);
       try {
         final bd = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
         if (bd == null) return null;
@@ -248,7 +248,7 @@ class TokenSaver {
       bytesOffset: rgba.offsetInBytes,
       numChannels: 4,
     );
-    return Uint8List.fromList(img.encodeJpg(image, quality: 95));
+    return Uint8List.fromList(img.encodeJpg(image, quality: 88));
   }
 
   // Separate function so the isolate closure captures ONLY these three values.
@@ -296,7 +296,7 @@ class TokenSaver {
 
     try {
       final directory = await ReceiptStorage.receiptsDir();
-      final colorIndex = await _peekColorIndex();
+      // final colorIndex = await _peekColorIndex();
       final receiptNo = await _peekReceiptNo(directory, isTRMode);
 
       if (!context.mounted) return false;
@@ -306,7 +306,7 @@ class TokenSaver {
         name: name,
         isTR: isTRMode,
         receiptNo: receiptNo,
-        background: _background(colorIndex),
+        background: Colors.white,
         time: DateTime.now(),
         textScaler: MediaQuery.textScalerOf(context),
       );
@@ -383,7 +383,7 @@ class TokenSaver {
       }
 
       await _commitReceiptNo(receiptNo, isTRMode);
-      await _commitColorIndex(colorIndex);
+      // await _commitColorIndex(colorIndex);
 
       final VoidCallback onView =
           savedInApp
@@ -572,7 +572,7 @@ class _ReceiptView extends StatelessWidget {
   });
 
   String _money(String v) =>
-      (v.trim().isEmpty || v.toLowerCase() == 'nil') ? 'X' : '₹ $v';
+      (v.trim().isEmpty || v.toLowerCase() == 'nil') ? '' : '₹ $v';
 
   String _dateText(DateTime dt) {
     String two(int n) => n.toString().padLeft(2, '0');
@@ -599,17 +599,12 @@ class _ReceiptView extends StatelessWidget {
         horizontal: 3,
       ),
       child: Text(
-        value,
+        value.isEmpty ? ' ' : value,
         textAlign: TextAlign.center,
         style: TextStyle(
-          color: value == 'X' ? Colors.black38 : Colors.black,
-          fontSize: isHeader ? 14 : (value == 'X' ? 15 : 17),
-          fontWeight:
-              isHeader
-                  ? FontWeight.w700
-                  : (value.isNotEmpty && !value.startsWith('₹') && value != 'X'
-                      ? FontWeight.w600
-                      : FontWeight.w500),
+          color: Colors.black,
+          fontSize: isHeader ? 14 : 17,
+          fontWeight: isHeader ? FontWeight.w600 : FontWeight.w500,
           height: 1.1,
         ),
       ),
@@ -658,14 +653,14 @@ class _ReceiptView extends StatelessWidget {
 
     const double receiptWidth = 330;
     const double hPad = 6;
-    const double contentWidth = receiptWidth - (hPad * 2);
+    const double contentWidth = receiptWidth - hPad;
 
     final cols = isTR ? 2 : 3;
     final colW = contentWidth / cols;
 
     const headerStyle = TextStyle(fontSize: 14, fontWeight: FontWeight.w700);
     const amountStyle = TextStyle(fontSize: 16, fontWeight: FontWeight.w500);
-    const dateStyle = TextStyle(fontSize: 11);
+    const dateStyle = TextStyle(fontSize: 12);
 
     final receiptTitle =
         receiptNo == 0
@@ -708,7 +703,7 @@ class _ReceiptView extends StatelessWidget {
       child: SizedBox(
         width: receiptWidth,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: hPad, vertical: 12),
+          padding: const EdgeInsets.fromLTRB(hPad, 12, 0, 12),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -722,7 +717,7 @@ class _ReceiptView extends StatelessWidget {
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.clip,
-                      style: dateStyle.copyWith(color: Colors.black54),
+                      style: dateStyle.copyWith(color: Colors.black),
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -730,7 +725,7 @@ class _ReceiptView extends StatelessWidget {
                     _dateText(time),
                     maxLines: 1,
                     softWrap: false,
-                    style: dateStyle.copyWith(color: Colors.black54),
+                    style: dateStyle.copyWith(color: Colors.black),
                   ),
                   SizedBox(width: dateRightPad),
                 ],
