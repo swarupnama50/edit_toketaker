@@ -574,6 +574,17 @@ class _ReceiptView extends StatelessWidget {
   String _money(String v) =>
       (v.trim().isEmpty || v.toLowerCase() == 'nil') ? '' : '₹ $v';
 
+  // True if at least one row has an amount in this column ('fr' or 'sr').
+  bool _columnHasAmount(String key) =>
+      data.any((item) => _money(item[key] ?? '').isNotEmpty);
+
+  // Amount, or X if the column has other amounts, or blank if it has none.
+  String _amountOrX(String v, String key) {
+    final m = _money(v);
+    if (m.isNotEmpty) return m;
+    return _columnHasAmount(key) ? 'X' : '';
+  }
+
   String _dateText(DateTime dt) {
     String two(int n) => n.toString().padLeft(2, '0');
     final hour12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
@@ -592,15 +603,22 @@ class _ReceiptView extends StatelessWidget {
     return painter.width;
   }
 
-  Widget _cell(String value, {bool isHeader = false}) {
+  Widget _cell(
+    String value, {
+    bool isHeader = false,
+    TextAlign align = TextAlign.center,
+    double inset = 0,
+  }) {
     return Padding(
-      padding: EdgeInsets.symmetric(
-        vertical: isHeader ? 5 : 2.2,
-        horizontal: 3,
+      padding: EdgeInsets.fromLTRB(
+        align == TextAlign.left ? inset : 3,
+        isHeader ? 5 : 2.2,
+        align == TextAlign.right ? inset : 3,
+        isHeader ? 5 : 2.2,
       ),
       child: Text(
         value.isEmpty ? ' ' : value,
-        textAlign: TextAlign.center,
+        textAlign: align,
         style: TextStyle(
           color: Colors.black,
           fontSize: isHeader ? 14 : 17,
@@ -625,7 +643,12 @@ class _ReceiptView extends StatelessWidget {
     );
   }
 
-  TableRow _dataRow(Map<String, String> item, {bool showDivider = false}) {
+  TableRow _dataRow(
+    Map<String, String> item, {
+    bool showDivider = false,
+    required double numInset,
+    required double lastInset,
+  }) {
     return TableRow(
       decoration:
           showDivider
@@ -636,12 +659,24 @@ class _ReceiptView extends StatelessWidget {
               )
               : null,
       children: [
-        _cell(item['num'] ?? ''),
+        // Num: first digit under the "N" of "Num".
+        _cell(item['num'] ?? '', align: TextAlign.left, inset: numInset),
         if (isTR)
-          _cell(_money(item['sr'] ?? ''))
+          // TR: last digit under the end of "TR".
+          _cell(
+            _amountOrX(item['sr'] ?? '', 'sr'),
+            align: TextAlign.right,
+            inset: lastInset,
+          )
         else ...[
-          _cell(_money(item['fr'] ?? '')),
-          _cell(_money(item['sr'] ?? '')),
+          // FR: centered under "FR".
+          _cell(_amountOrX(item['fr'] ?? '', 'fr')),
+          // SR: last digit under the end of "SR".
+          _cell(
+            _amountOrX(item['sr'] ?? '', 'sr'),
+            align: TextAlign.right,
+            inset: lastInset,
+          ),
         ],
       ],
     );
@@ -659,7 +694,7 @@ class _ReceiptView extends StatelessWidget {
     final colW = contentWidth / cols;
 
     const headerStyle = TextStyle(fontSize: 14, fontWeight: FontWeight.w700);
-    const amountStyle = TextStyle(fontSize: 16, fontWeight: FontWeight.w500);
+
     const dateStyle = TextStyle(fontSize: 12);
 
     final receiptTitle =
@@ -677,14 +712,11 @@ class _ReceiptView extends StatelessWidget {
     final headerRight = lastColStart + (colW + lastHeaderW) / 2;
     final dateRightPad = contentWidth - headerRight;
 
-    // Total ends exactly below the widest SR / TR amount.
-    double widestAmount = 0;
-    for (final item in data) {
-      final w = _textWidth(_money(item['sr'] ?? ''), amountStyle);
-      if (w > widestAmount) widestAmount = w;
-    }
-    final amountRight = lastColStart + (colW + widestAmount) / 2;
-    final totalRightPad = contentWidth - amountRight;
+    // Total's last digit ends exactly below the end of the "SR" / "TR" text.
+    final totalRightPad = dateRightPad;
+    // Space between the column edge and the header text.
+    final numInset = nameLeft; // same start as the name above "Num"
+    final lastInset = (colW - lastHeaderW) / 2;
 
     final columnWidths =
         isTR
@@ -742,7 +774,12 @@ class _ReceiptView extends StatelessWidget {
                         i > 0 &&
                         TokenSaver._group(item['num'] ?? '') !=
                             TokenSaver._group(data[i - 1]['num'] ?? '');
-                    return _dataRow(item, showDivider: showDivider);
+                    return _dataRow(
+                      item,
+                      showDivider: showDivider,
+                      numInset: numInset,
+                      lastInset: lastInset,
+                    );
                   }),
                 ],
               ),

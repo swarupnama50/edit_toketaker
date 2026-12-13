@@ -113,9 +113,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     minute: SettingsKeys.autoTrDefaultMinute,
   );
   String? _printerName;
+  int _printShift = 0;
 
   final TextEditingController _numberController = TextEditingController();
   String _savedNumber = '';
+  bool _resetTr = false;
+  final TextEditingController _resetController = TextEditingController();
 
   @override
   void initState() {
@@ -127,6 +130,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void dispose() {
     _numberController.dispose();
+    _resetController.dispose();
     super.dispose();
   }
 
@@ -149,7 +153,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (ThermalPrinterService.isSupported) {
       printer = (await ThermalPrinterService.loadConfig())?.name;
     }
-
+    final shift = await ThermalPrinterService.loadShift();
     if (!mounted) return;
 
     setState(() {
@@ -171,6 +175,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             SettingsKeys.autoTrDefaultMinute,
       );
       _printerName = printer;
+      _printShift = shift;
       _numberController.text = number;
       _savedNumber = number;
       _loaded = true;
@@ -498,6 +503,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  // Sets the number printed on the NEXT saved image (before the name).
+  // Uses the same counters TokenSaver reads. The gallery position
+  // numbers are not affected.
+  Future<void> _applyNumberReset() async {
+    final n = int.tryParse(_resetController.text.trim());
+    if (n == null || n < 1) {
+      widget.showMessage('Enter a number 1 or more');
+      return;
+    }
+
+    final now = DateTime.now();
+    final today = '${now.year}-${now.month}-${now.day}';
+
+    await _prefs.setString(
+      _resetTr ? 'receipt_counter_tr_day' : 'receipt_counter_day',
+      today,
+    );
+    await _prefs.setInt(
+      _resetTr ? 'receipt_counter_tr_value' : 'receipt_counter_value',
+      n - 1,
+    );
+
+    _resetController.clear();
+    if (mounted) FocusScope.of(context).unfocus();
+    widget.showMessage(
+      'Next ${_resetTr ? 'TR' : 'FR, SR'} image will start at $n',
+    );
+  }
+
+  Future<void> _changeShift(int delta) async {
+    final next = (_printShift + delta).clamp(
+      -ThermalPrinterService.maxShiftDots,
+      ThermalPrinterService.maxShiftDots,
+    );
+    setState(() => _printShift = next);
+    await ThermalPrinterService.saveShift(next);
+  }
+
+  String get _shiftText {
+    if (_printShift == 0) return 'Centered (0 mm)';
+    final mm = (_printShift.abs() / 8).toStringAsFixed(1);
+    return _printShift > 0 ? 'Moved right $mm mm' : 'Moved left $mm mm';
+  }
+
   Future<void> _pickTime() async {
     final picked = await showTimePicker(
       context: context,
@@ -711,6 +760,75 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ],
                     ),
 
+                    _card(
+                      icon: Icons.format_list_numbered,
+                      title: 'Image number reset',
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  ChoiceChip(
+                                    label: const Text('FR, SR'),
+                                    selected: !_resetTr,
+                                    onSelected:
+                                        (_) => setState(() => _resetTr = false),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  ChoiceChip(
+                                    label: const Text('TR'),
+                                    selected: _resetTr,
+                                    onSelected:
+                                        (_) => setState(() => _resetTr = true),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _resetController,
+                                      keyboardType: TextInputType.number,
+                                      inputFormatters: [
+                                        FilteringTextInputFormatter.digitsOnly,
+                                        LengthLimitingTextInputFormatter(4),
+                                      ],
+                                      decoration: const InputDecoration(
+                                        labelText: 'Next image number',
+                                        border: OutlineInputBorder(),
+                                        isDense: true,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: _primaryColor,
+                                    ),
+                                    onPressed: _applyNumberReset,
+                                    child: const Text('Set'),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              const Text(
+                                'Changes only the number printed before the '
+                                'name on the next saved image.',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: _mutedText,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+
                     // ---------- PRINTER (Android) ----------
                     if (ThermalPrinterService.isSupported)
                       _card(
@@ -747,6 +865,72 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                             ),
                             onTap: _pickPrinter,
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Print position',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  _shiftText,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    color: _primaryColor,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        onPressed:
+                                            _printShift >
+                                                    -ThermalPrinterService
+                                                        .maxShiftDots
+                                                ? () => _changeShift(
+                                                  -ThermalPrinterService
+                                                      .stepDots,
+                                                )
+                                                : null,
+                                        icon: const Icon(Icons.arrow_back),
+                                        label: const Text('Left'),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        onPressed:
+                                            _printShift <
+                                                    ThermalPrinterService
+                                                        .maxShiftDots
+                                                ? () => _changeShift(
+                                                  ThermalPrinterService
+                                                      .stepDots,
+                                                )
+                                                : null,
+                                        icon: const Icon(Icons.arrow_forward),
+                                        label: const Text('Right'),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                const Text(
+                                  'Each tap moves the print 0.5 mm. '
+                                  'Maximum 3 mm each way.',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: _mutedText,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),

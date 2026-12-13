@@ -22,6 +22,20 @@ class PrinterConfig {
 class ThermalPrinterService {
   ThermalPrinterService._();
 
+  static const String _shiftKey = 'print_shift_dots';
+  static const int maxShiftDots = 24; // 3 mm
+  static const int stepDots = 4; // 0.5 mm per tap
+
+  static Future<int> loadShift() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getInt(_shiftKey) ?? 0).clamp(-maxShiftDots, maxShiftDots);
+  }
+
+  static Future<void> saveShift(int dots) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_shiftKey, dots.clamp(-maxShiftDots, maxShiftDots));
+  }
+
   static const String _nameKey = 'bt_printer_name';
   static const String _addressKey = 'bt_printer_address';
 
@@ -173,27 +187,44 @@ class ThermalPrinterService {
 
   // ---------- PRINT ----------
 
-  /// 384 dots wide, pure black and white (coloured backgrounds become white).
-  static Future<Uint8List> _prepareImage(File file) async {
+  static Future<Uint8List> _prepareImage(File file, int shift) async {
     final bytes = await file.readAsBytes();
 
     return Isolate.run(() {
       final decoded = img.decodeImage(bytes);
       if (decoded == null) throw Exception('Could not read the image.');
 
-      final gray = img.grayscale(
+      // Cut blank margin from the sides, then scale to full paper width.
+      // This zooms everything in, so the text prints bigger.
+      final cropL = (decoded.width * 0.07).round();
+      final cropR = (decoded.width * 0.08).round();
+      final cropped = img.copyCrop(
+        decoded,
+        x: cropL,
+        y: 0,
+        width: decoded.width - cropL - cropR,
+        height: decoded.height,
+      );
+
+      final resized = img.grayscale(
         img.copyResize(
-          decoded,
+          cropped,
           width: 384,
           interpolation: img.Interpolation.average,
         ),
       );
 
-      for (final p in gray) {
+      // White strip, same width as the paper. The picture is slid
+      // left or right on it. Only blank margin is cut off.
+      final canvas = img.Image(width: 384, height: resized.height);
+      img.fill(canvas, color: img.ColorRgb8(255, 255, 255));
+      img.compositeImage(canvas, resized, dstX: shift);
+
+      for (final p in canvas) {
         final v = p.r >= _blackThreshold ? 255 : 0;
         p.setRgb(v, v, v);
       }
-      return img.encodePng(gray);
+      return img.encodePng(canvas);
     });
   }
 
@@ -226,9 +257,10 @@ class ThermalPrinterService {
 
   static Future<void> printFiles(List<File> files, PrinterConfig config) async {
     // Prepare all images first, before connecting.
+    final shift = await loadShift();
     final images = <img.Image>[];
     for (final f in files) {
-      final image = img.decodePng(await _prepareImage(f));
+      final image = img.decodePng(await _prepareImage(f, shift));
       if (image == null) throw Exception('Could not read the image.');
       images.add(image);
     }
