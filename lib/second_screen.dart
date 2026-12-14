@@ -579,10 +579,15 @@ class _ReceiptView extends StatelessWidget {
       data.any((item) => _money(item[key] ?? '').isNotEmpty);
 
   // Amount, or X if the column has other amounts, or blank if it has none.
-  String _amountOrX(String v, String key) {
+  String _amountOrX(String v, String key, int index) {
     final m = _money(v);
     if (m.isNotEmpty) return m;
-    return _columnHasAmount(key) ? 'X' : '';
+
+    // Some amounts entered: every blank gets X.
+    if (_columnHasAmount(key)) return 'X';
+
+    // Whole column blank: X only on the first and last row.
+    return (index == 0 || index == data.length - 1) ? 'X' : '';
   }
 
   String _dateText(DateTime dt) {
@@ -664,9 +669,9 @@ class _ReceiptView extends StatelessWidget {
 
   TableRow _dataRow(
     Map<String, String> item, {
+    required int index,
     bool showDivider = false,
     required double numInset,
-
     required double lastInset,
   }) {
     return TableRow(
@@ -684,16 +689,16 @@ class _ReceiptView extends StatelessWidget {
         if (isTR)
           // TR: last digit under the end of "TR".
           _cell(
-            _amountOrX(item['sr'] ?? '', 'sr'),
+            _amountOrX(item['sr'] ?? '', 'sr', index),
             align: TextAlign.right,
             inset: lastInset,
           )
         else ...[
           // FR: centered under the FR header.
-          _cell(_amountOrX(item['fr'] ?? '', 'fr')),
+          _cell(_amountOrX(item['fr'] ?? '', 'fr', index)),
           // SR: last digit under the end of "SR".
           _cell(
-            _amountOrX(item['sr'] ?? '', 'sr'),
+            _amountOrX(item['sr'] ?? '', 'sr', index),
             align: TextAlign.right,
             inset: lastInset,
           ),
@@ -806,9 +811,9 @@ class _ReceiptView extends StatelessWidget {
                               TokenSaver._group(data[i - 1]['num'] ?? '');
                       return _dataRow(
                         item,
+                        index: i,
                         showDivider: showDivider,
                         numInset: numInset,
-
                         lastInset: lastInset,
                       );
                     }),
