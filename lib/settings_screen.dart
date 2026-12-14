@@ -113,7 +113,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     minute: SettingsKeys.autoTrDefaultMinute,
   );
   String? _printerName;
-  int _printShift = 0;
+  int _printShift = ThermalPrinterService.defaultShiftDots;
 
   final TextEditingController _numberController = TextEditingController();
   String _savedNumber = '';

@@ -57,6 +57,12 @@ class ReceiptStorage {
     }
   }
 
+  /// True if the user manually restored this receipt from Trash.
+  static bool isRestored(File file) =>
+      File(
+        '${file.parent.path}/${ReceiptTotals.nameOf(file)}.restored',
+      ).existsSync();
+
   /// True if the receipt belongs to a date before today.
   static bool isOld(File file) {
     final now = DateTime.now();
@@ -68,19 +74,19 @@ class ReceiptStorage {
     return fileDate.isBefore(today);
   }
 
-static Future<void> trashOld() async {
-  final files = await listJpgs(await receiptsDir());
+  static Future<void> trashOld() async {
+    final files = await listJpgs(await receiptsDir());
 
-  for (final file in files) {
-    try {
-      if (isOld(file)) {
-        await moveToTrash(file);
+    for (final file in files) {
+      try {
+        if (isOld(file) && !isRestored(file)) {
+          await moveToTrash(file);
+        }
+      } catch (e) {
+        // Leave the file in place if moving fails.
       }
-    } catch (e) {
-      // Leave the file in place if moving fails.
     }
   }
-}
 
   static Future<void> moveToTrash(File file) async {
     final marker = File(
@@ -163,7 +169,12 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
   void initState() {
     super.initState();
 
-    _receipts = widget.receipts.where((f) => !ReceiptStorage.isOld(f)).toList();
+    _receipts =
+        widget.receipts
+            .where(
+              (f) => !ReceiptStorage.isOld(f) || ReceiptStorage.isRestored(f),
+            )
+            .toList();
 
     _sort(_receipts);
 
@@ -997,50 +1008,40 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
           children:
               _inTrash
                   ? [
-                    Expanded(
-                      child: _actionButton(
-                        onPressed: _restoreSelected,
-                        icon: Icons.restore,
-                        label: 'Restore',
-                        color: Colors.blue,
-                      ),
+                    _actionButton(
+                      onPressed: _restoreSelected,
+                      icon: Icons.restore,
+                      label: 'Restore',
+                      color: Colors.blue,
                     ),
                     const SizedBox(width: 8),
-                    Expanded(
-                      child: _actionButton(
-                        onPressed: _deleteSelectedForever,
-                        icon: Icons.delete_forever,
-                        label: 'Delete forever',
-                        color: Colors.red,
-                      ),
+                    _actionButton(
+                      onPressed: _deleteSelectedForever,
+                      icon: Icons.delete_forever,
+                      label: 'Delete forever',
+                      color: Colors.red,
                     ),
                   ]
                   : [
-                    Expanded(
-                      child: _actionButton(
-                        onPressed: _moveSelectedToTrash,
-                        icon: Icons.delete,
-                        label: 'Delete',
-                        color: Colors.red,
-                      ),
+                    _actionButton(
+                      onPressed: _moveSelectedToTrash,
+                      icon: Icons.delete,
+                      label: 'Delete',
+                      color: Colors.red,
                     ),
                     const SizedBox(width: 8),
-                    Expanded(
-                      child: _actionButton(
-                        onPressed: _showCalculationDialog,
-                        icon: Icons.calculate,
-                        label: 'Calculate',
-                        color: Colors.blue,
-                      ),
+                    _actionButton(
+                      onPressed: _showCalculationDialog,
+                      icon: Icons.calculate,
+                      label: 'Calculate',
+                      color: Colors.blue,
                     ),
                     const SizedBox(width: 8),
-                    Expanded(
-                      child: _actionButton(
-                        onPressed: () => _shareFiles(_selectedFiles),
-                        icon: Icons.share,
-                        label: 'Share',
-                        color: const Color(0xFF25D366),
-                      ),
+                    _actionButton(
+                      onPressed: () => _shareFiles(_selectedFiles),
+                      icon: Icons.share,
+                      label: 'Share',
+                      color: const Color(0xFF25D366),
                     ),
                   ],
         ),

@@ -308,7 +308,7 @@ class TokenSaver {
         receiptNo: receiptNo,
         background: Colors.white,
         time: DateTime.now(),
-        textScaler: MediaQuery.textScalerOf(context),
+        textScaler: TextScaler.noScaling,
       );
 
       final shot = await _capture(context, receipt);
@@ -603,41 +603,60 @@ class _ReceiptView extends StatelessWidget {
     return painter.width;
   }
 
+  /// Draws the ₹ smaller, with only a thin gap before the amount.
+  TextSpan _withSmallRupee(String text, TextStyle style, double smaller) {
+    if (!text.startsWith('₹')) return TextSpan(text: text, style: style);
+    return TextSpan(
+      style: style,
+      children: [
+        TextSpan(
+          text: '₹\u2009',
+          style: style.copyWith(fontSize: (style.fontSize ?? 17) - smaller),
+        ),
+        TextSpan(text: text.substring(1).trimLeft()),
+      ],
+    );
+  }
+
   Widget _cell(
     String value, {
     bool isHeader = false,
     TextAlign align = TextAlign.center,
     double inset = 0,
+    double shift = 0, // moves centered text to the right
   }) {
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        align == TextAlign.left ? inset : 3,
+        align == TextAlign.left ? inset : 3 + shift * 2,
         isHeader ? 5 : 2.2,
         align == TextAlign.right ? inset : 3,
         isHeader ? 5 : 2.2,
       ),
-      child: Text(
-        value.isEmpty ? ' ' : value,
-        textAlign: align,
-        style: TextStyle(
-          color: Colors.black,
-          fontSize: isHeader ? 14 : 17,
-          fontWeight: isHeader ? FontWeight.w600 : FontWeight.w500,
-          height: 1.1,
+      child: Text.rich(
+        _withSmallRupee(
+          value.isEmpty ? ' ' : value,
+          TextStyle(
+            color: Colors.black,
+            fontSize: isHeader ? 14 : 17,
+            fontWeight: isHeader ? FontWeight.w600 : FontWeight.w500,
+            height: 1.1,
+          ),
+          4,
         ),
+        textAlign: align,
       ),
     );
   }
 
-  TableRow _headerRow() {
+  TableRow _headerRow({required double numInset, required double lastInset}) {
     return TableRow(
       children: [
-        _cell('Num', isHeader: true),
+        _cell('Num', isHeader: true, align: TextAlign.left, inset: numInset),
         if (isTR)
-          _cell('TR', isHeader: true)
+          _cell('TR', isHeader: true, align: TextAlign.right, inset: lastInset)
         else ...[
           _cell('FR', isHeader: true),
-          _cell('SR', isHeader: true),
+          _cell('SR', isHeader: true, align: TextAlign.right, inset: lastInset),
         ],
       ],
     );
@@ -647,6 +666,7 @@ class _ReceiptView extends StatelessWidget {
     Map<String, String> item, {
     bool showDivider = false,
     required double numInset,
+
     required double lastInset,
   }) {
     return TableRow(
@@ -669,7 +689,7 @@ class _ReceiptView extends StatelessWidget {
             inset: lastInset,
           )
         else ...[
-          // FR: centered under "FR".
+          // FR: centered under the FR header.
           _cell(_amountOrX(item['fr'] ?? '', 'fr')),
           // SR: last digit under the end of "SR".
           _cell(
@@ -693,7 +713,8 @@ class _ReceiptView extends StatelessWidget {
     final cols = isTR ? 2 : 3;
     final colW = contentWidth / cols;
 
-    const headerStyle = TextStyle(fontSize: 14, fontWeight: FontWeight.w700);
+    // weight matches the header cell (w600) so the measured width is exact
+    const headerStyle = TextStyle(fontSize: 14, fontWeight: FontWeight.w600);
 
     const dateStyle = TextStyle(fontSize: 12);
 
@@ -717,6 +738,13 @@ class _ReceiptView extends StatelessWidget {
     // Space between the column edge and the header text.
     final numInset = nameLeft; // same start as the name above "Num"
     final lastInset = (colW - lastHeaderW) / 2;
+    // Equal gap between the Num / FR / SR header texts.
+    final frW = _textWidth('FR', headerStyle);
+    final gap =
+        isTR ? 0.0 : (headerRight - nameLeft - numW - frW - lastHeaderW) / 2;
+    final w0 = nameLeft + numW + gap / 2; // Num column ends mid-gap
+    final w1 = frW + gap; // FR centered between the two gaps
+    final w2 = contentWidth - w0 - w1; // SR column takes the rest
 
     final columnWidths =
         isTR
@@ -724,81 +752,94 @@ class _ReceiptView extends StatelessWidget {
               0: FlexColumnWidth(2),
               1: FlexColumnWidth(2),
             }
-            : const <int, TableColumnWidth>{
-              0: FlexColumnWidth(2),
-              1: FlexColumnWidth(2),
-              2: FlexColumnWidth(2),
+            : <int, TableColumnWidth>{
+              0: FixedColumnWidth(w0),
+              1: FixedColumnWidth(w1),
+              2: FixedColumnWidth(w2),
             };
 
-    return Material(
-      color: background,
-      child: SizedBox(
-        width: receiptWidth,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(hPad, 12, 0, 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  SizedBox(width: nameLeft),
-                  Expanded(
-                    child: Text(
-                      receiptTitle,
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
+      child: Material(
+        color: background,
+        child: SizedBox(
+          width: receiptWidth,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(hPad, 12, 0, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    SizedBox(width: nameLeft),
+                    Expanded(
+                      child: Text(
+                        receiptTitle,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.clip,
+                        style: dateStyle.copyWith(color: Colors.black),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _dateText(time),
                       maxLines: 1,
                       softWrap: false,
-                      overflow: TextOverflow.clip,
                       style: dateStyle.copyWith(color: Colors.black),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    _dateText(time),
-                    maxLines: 1,
-                    softWrap: false,
-                    style: dateStyle.copyWith(color: Colors.black),
-                  ),
-                  SizedBox(width: dateRightPad),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Table(
-                columnWidths: columnWidths,
-                children: [
-                  _headerRow(),
-                  ...data.asMap().entries.map((entry) {
-                    final i = entry.key;
-                    final item = entry.value;
-                    final showDivider =
-                        i > 0 &&
-                        TokenSaver._group(item['num'] ?? '') !=
-                            TokenSaver._group(data[i - 1]['num'] ?? '');
-                    return _dataRow(
-                      item,
-                      showDivider: showDivider,
-                      numInset: numInset,
-                      lastInset: lastInset,
-                    );
-                  }),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Padding(
-                padding: EdgeInsets.only(
-                  right: totalRightPad < 0 ? 0 : totalRightPad,
+                    SizedBox(width: dateRightPad),
+                  ],
                 ),
-                child: Text(
-                  'Total ₹ $totalAmount',
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.black,
+                const SizedBox(height: 6),
+                Table(
+                  columnWidths: columnWidths,
+                  children: [
+                    _headerRow(numInset: numInset, lastInset: lastInset),
+                    ...data.asMap().entries.map((entry) {
+                      final i = entry.key;
+                      final item = entry.value;
+                      final showDivider =
+                          i > 0 &&
+                          TokenSaver._group(item['num'] ?? '') !=
+                              TokenSaver._group(data[i - 1]['num'] ?? '');
+                      return _dataRow(
+                        item,
+                        showDivider: showDivider,
+                        numInset: numInset,
+
+                        lastInset: lastInset,
+                      );
+                    }),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Padding(
+                  padding: EdgeInsets.only(
+                    right: totalRightPad < 0 ? 0 : totalRightPad,
+                  ),
+                  child: Text.rich(
+                    TextSpan(
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black,
+                      ),
+                      children: [
+                        const TextSpan(text: 'Total '),
+                        const TextSpan(
+                          text: '₹\u2009',
+                          style: TextStyle(fontSize: 14),
+                        ),
+                        TextSpan(text: '$totalAmount'),
+                      ],
+                    ),
+                    textAlign: TextAlign.right,
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
