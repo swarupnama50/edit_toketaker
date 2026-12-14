@@ -13,7 +13,6 @@ import 'package:token_taker/values_screen.dart';
 import 'package:token_taker/keyboard.dart';
 import 'package:token_taker/top_snack.dart';
 import 'package:token_taker/settings_screen.dart';
-import 'package:token_taker/iguideanimation.dart';
 import 'package:token_taker/pastetokendata.dart';
 
 class FirstScreen extends StatefulWidget {
@@ -715,6 +714,16 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       context: context,
       position: const RelativeRect.fromLTRB(0, 80, 0, 0),
       items: [
+        PopupMenuItem(
+          value: 'new_token',
+          child: Row(
+            children: [
+              Icon(Icons.note_add_outlined),
+              SizedBox(width: 12),
+              Text('Save to Draft'),
+            ],
+          ),
+        ),
         // <- no const
         PopupMenuItem(
           value: 'drafts',
@@ -726,16 +735,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
             ],
           ),
         ),
-        PopupMenuItem(
-          value: 'new_token',
-          child: Row(
-            children: [
-              Icon(Icons.note_add_outlined),
-              SizedBox(width: 12),
-              Text('Save to Draft'),
-            ],
-          ),
-        ),
+
         PopupMenuItem(
           value: 'copy',
           child: Row(
@@ -772,28 +772,18 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
             ],
           ),
         ),
-
-        PopupMenuItem(
-          value: 'how_to_use',
-          child: Row(
-            children: [
-              Icon(Icons.help_outline),
-              SizedBox(width: 12),
-              Text('How to Use'),
-            ],
-          ),
-        ),
       ],
     ).then((value) {
       if (value == null || !mounted) return;
 
       switch (value) {
-        case 'drafts':
-          _showDrafts();
-          break;
         case 'new_token':
           _createNewToken();
           break;
+        case 'drafts':
+          _showDrafts();
+          break;
+
         case 'copy':
           _copyTokenData();
           break;
@@ -808,10 +798,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
           break;
         case 'settings':
           showSettingsDialog();
-          break;
-
-        case 'how_to_use':
-          showHowToUseDialog();
           break;
       }
     });
@@ -832,149 +818,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
               showMessage: _showAppSnackBar,
             ),
       ),
-    );
-  }
-
-  void showHowToUseDialog() {
-    showDialog(
-      context: context,
-      builder:
-          (context) => AlertDialog(
-            title: const Row(
-              children: [
-                Icon(Icons.help_outline, color: _primaryColor),
-                SizedBox(width: 8),
-                Expanded(child: Text('How to Use')),
-              ],
-            ),
-            content: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () {
-                      Navigator.pop(context); // close How to Use
-                      _showIAnimationDialog();
-                    },
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE6F4FF),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: _primaryColor.withValues(alpha: 0.3),
-                        ),
-                      ),
-                      child: const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  '1. Fill Multiple Amount Boxes',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: _primaryColor,
-                                  ),
-                                ),
-                              ),
-                              Icon(
-                                Icons.play_circle_outline,
-                                color: _primaryColor,
-                                size: 20,
-                              ),
-                            ],
-                          ),
-                          SizedBox(height: 4),
-                          Text(
-                            'Enter 10i in an amount box to fill eligible blank '
-                            'amount boxes below with ₹10.',
-                          ),
-                          SizedBox(height: 4),
-                          Text(
-                            'Tap to watch',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: _primaryColor,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: 12),
-                  Text(
-                    '2. Navigate Quickly',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  Text('Use Space or Enter to move between fields.'),
-                  SizedBox(height: 12),
-                  Text(
-                    '3. Paste Data',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  Text('Use the paste icon to import token rows.'),
-                  SizedBox(height: 12),
-                  Text(
-                    '4. Manage Tokens',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  Text(
-                    'Use Drafts to save tokens for later editing and the '
-                    'gallery icon to view saved images.',
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Close'),
-              ),
-            ],
-          ),
-    );
-  }
-
-  void _showIAnimationDialog() {
-    showDialog<void>(
-      context: context,
-      builder:
-          (dialogContext) => AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-            ),
-            title: const Row(
-              children: [
-                Icon(Icons.touch_app, color: _primaryColor),
-                SizedBox(width: 8),
-                Expanded(child: Text('Fill Multiple Boxes')),
-              ],
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IGuideAnimation(showFr: !isTRMode),
-                const SizedBox(height: 14),
-                const Text(
-                  'Type 10i in an amount box. The app fills the blank '
-                  'amount boxes below with ₹10.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Close'),
-              ),
-            ],
-          ),
     );
   }
 
@@ -1013,11 +856,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                 style: TextStyle(fontSize: 14),
               ),
               const SizedBox(height: 18),
-
-              // Animated preview: typing 10i fills the boxes below.
-              IGuideAnimation(showFr: !isTRMode),
-
-              const SizedBox(height: 16),
 
               Center(
                 child: Container(

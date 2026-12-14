@@ -159,6 +159,13 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
   final Set<String> _flashPaths = {};
   Timer? _flashTimer;
 
+  // Light sky blue flash, drawn under the number badges.
+  static const Color _flashColor = Color(0x5981D4FA);
+  // Background of the count, amount and time badges (a little dark).
+  static const Color _badgeColor = Color(0x2E000000);
+  // Count badge (top-left) is darker so the number is easy to read.
+  static const Color _countBadgeColor = Color(0x80000000);
+
   List<File> get _current => _inTrash ? _trash : _receipts;
   bool get _isSelecting => _selectedPaths.isNotEmpty;
   int get _todayCount {
@@ -347,6 +354,19 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
     final period = date.hour >= 12 ? 'PM' : 'AM';
     String two(int n) => n.toString().padLeft(2, '0');
     return '${two(hour12)}:${two(date.minute)} $period';
+  }
+
+  /// Count label without a leading "TR" (for example "TR 3" or "TR-3" becomes "3").
+  String _countLabel(File file) {
+    final raw =
+        _inTrash
+            ? (_numbers[ReceiptTotals.nameOf(file)]?.label ?? '–')
+            : ReceiptPosition.labelFor(file, _receipts, _numbers);
+    final clean = raw.replaceFirst(
+      RegExp(r'^\s*TR\s*[-:.#]?\s*', caseSensitive: false),
+      '',
+    );
+    return clean.isEmpty ? raw : clean;
   }
 
   DateTime _dateOnly(DateTime date) =>
@@ -884,6 +904,19 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
                             (_, _, _) => const Icon(Icons.broken_image),
                       ),
 
+                      // Flash for the image just closed or restored.
+                      // It sits under the badges so the numbers stay clear.
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: AnimatedOpacity(
+                            opacity: _flashPaths.contains(file.path) ? 1 : 0,
+                            duration: const Duration(milliseconds: 500),
+                            curve: Curves.easeOut,
+                            child: const ColoredBox(color: _flashColor),
+                          ),
+                        ),
+                      ),
+
                       // Count (top-left)
                       Positioned(
                         top: 2,
@@ -894,19 +927,11 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
                             vertical: 1,
                           ),
                           decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.25),
+                            color: _countBadgeColor,
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            _inTrash
-                                ? (_numbers[ReceiptTotals.nameOf(file)]
-                                        ?.label ??
-                                    '–')
-                                : ReceiptPosition.labelFor(
-                                  file,
-                                  _receipts,
-                                  _numbers,
-                                ),
+                            _countLabel(file),
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 10,
@@ -926,7 +951,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
                             vertical: 1,
                           ),
                           decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.25),
+                            color: _badgeColor,
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Builder(
@@ -952,7 +977,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
                         right: 0,
                         bottom: 0,
                         child: Container(
-                          color: Colors.black.withValues(alpha: 0.25),
+                          color: _badgeColor,
                           padding: const EdgeInsets.symmetric(vertical: 2),
                           child: Text(
                             _formatReceiptTime(file),
@@ -980,19 +1005,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
                           ),
                         ),
                       ),
-                      // Flash for the image just closed or restored
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: AnimatedOpacity(
-                            opacity: _flashPaths.contains(file.path) ? 1 : 0,
-                            duration: const Duration(milliseconds: 500),
-                            curve: Curves.easeOut,
-                            child: Container(
-                              color: Colors.amber.withValues(alpha: 0.5),
-                            ),
-                          ),
-                        ),
-                      ),
+
                       // 4. Selection check circle (unchanged)
                       // 4. Selection check circle
                       Positioned(
