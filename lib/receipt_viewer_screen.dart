@@ -698,7 +698,7 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
                 child: Stack(
                   children: [
                     PhotoViewGallery.builder(
-                      key: ValueKey(_panelOpen),
+                      key: ObjectKey(_pageController),
                       itemCount: _files.length,
                       pageController: _pageController,
                       gaplessPlayback: true,

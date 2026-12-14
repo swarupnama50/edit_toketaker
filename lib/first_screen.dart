@@ -14,6 +14,7 @@ import 'package:token_taker/keyboard.dart';
 import 'package:token_taker/top_snack.dart';
 import 'package:token_taker/settings_screen.dart';
 import 'package:token_taker/pastetokendata.dart';
+import 'package:token_taker/draft.dart';
 
 class FirstScreen extends StatefulWidget {
   const FirstScreen({super.key});
@@ -547,51 +548,10 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     _applySnapshot(_redoStack.removeLast());
   }
 
-  static const String _draftsKey = 'token_taker_drafts';
+  final DraftManager _draftManager = DraftManager();
 
-  List<Map<String, dynamic>> _drafts = [];
-  String? _activeDraftId;
-
-  String _getDraftTitle(Map<String, dynamic> draft) {
-    final name = (draft['name'] as String? ?? '').trim();
-
-    // If a name exists, always show only the name.
-    if (name.isNotEmpty) return name;
-
-    // Otherwise, show the first filled row's number and amounts.
-    final rows = draft['rows'] as List<dynamic>? ?? [];
-    final isTR = draft['isTRMode'] as bool? ?? false;
-
-    for (final item in rows) {
-      final row = Map<String, dynamic>.from(item as Map);
-
-      final num = (row['num'] as String? ?? '').trim();
-      final fr = (row['fr'] as String? ?? '').trim();
-      final sr = (row['sr'] as String? ?? '').trim();
-
-      if (num.isEmpty && fr.isEmpty && sr.isEmpty) continue;
-
-      final parts = <String>[];
-
-      if (num.isNotEmpty) parts.add(num);
-      if (fr.isNotEmpty) parts.add('FR ₹$fr');
-      if (sr.isNotEmpty) parts.add('${isTR ? 'TR' : 'SR'} ₹$sr');
-
-      return parts.join(' · ');
-    }
-
-    return 'Untitled token';
-  }
-
-  bool _hasCurrentData() {
-    final name = nameController.text.trim();
-    return name.isNotEmpty ||
-        numControllers.any((c) => c.text.trim().isNotEmpty) ||
-        frControllers.any((c) => c.text.trim().isNotEmpty) ||
-        srControllers.any((c) => c.text.trim().isNotEmpty);
-  }
-
-  Map<String, dynamic> _createDraftSnapshot(String id) {
+  // Non-empty rows, used when saving a draft.
+  List<Map<String, String>> _currentRows() {
     final rows = <Map<String, String>>[];
 
     for (int i = 0; i < numControllers.length; i++) {
@@ -604,24 +564,15 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       }
     }
 
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final existingIndex = _drafts.indexWhere((draft) => draft['id'] == id);
+    return rows;
+  }
 
-    final createdAt =
-        existingIndex >= 0
-            ? (_drafts[existingIndex]['createdAt'] as int? ??
-                _drafts[existingIndex]['updatedAt'] as int? ??
-                now)
-            : now;
-
-    return {
-      'id': id,
-      'name': nameController.text,
-      'isTRMode': isTRMode,
-      'rows': rows,
-      'createdAt': createdAt,
-      'updatedAt': now,
-    };
+  bool _hasCurrentData() {
+    final name = nameController.text.trim();
+    return name.isNotEmpty ||
+        numControllers.any((c) => c.text.trim().isNotEmpty) ||
+        frControllers.any((c) => c.text.trim().isNotEmpty) ||
+        srControllers.any((c) => c.text.trim().isNotEmpty);
   }
 
   int _todayReceiptCount = 0;
@@ -781,7 +732,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
           _createNewToken();
           break;
         case 'drafts':
-          _showDrafts();
+          _openDraftsList();
           break;
 
         case 'copy':
@@ -922,31 +873,14 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     await prefs.setBool(_uGuideShownKey, true);
   }
 
-  Future<void> _persistDrafts() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    await prefs.setString(_draftsKey, jsonEncode(_drafts));
+  Future<void> _refreshDrafts() async {
+    await _draftManager.load();
+    if (mounted) setState(() {});
   }
 
-  Future<void> _loadDrafts() async {
-    final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString(_draftsKey);
-
-    if (saved == null || saved.isEmpty) return;
-
-    try {
-      final decoded = jsonDecode(saved) as List<dynamic>;
-
-      if (!mounted) return;
-
-      setState(() {
-        _drafts =
-            decoded
-                .map((item) => Map<String, dynamic>.from(item as Map))
-                .toList();
-      });
-    } catch (_) {
-      // Ignore invalid draft data rather than crashing the app.
+  Future<void> _purgeExpiredDrafts() async {
+    if (await _draftManager.deleteExpired() && mounted) {
+      setState(() {});
     }
   }
 
@@ -1086,6 +1020,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _checkAutoTrSchedule();
+      _purgeExpiredDrafts();
     }
 
     if (state == AppLifecycleState.inactive ||
@@ -1219,22 +1154,11 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   Future<void> _saveCurrentDraft() async {
     if (!_hasCurrentData()) return;
 
-    final id =
-        _activeDraftId ?? DateTime.now().microsecondsSinceEpoch.toString();
-
-    final snapshot = _createDraftSnapshot(id);
-
-    final index = _drafts.indexWhere((draft) => draft['id'] == id);
-
-    if (index >= 0) {
-      _drafts[index] = snapshot;
-    } else {
-      _drafts.add(snapshot);
-    }
-
-    _activeDraftId = id;
-
-    await _persistDrafts();
+    await _draftManager.save(
+      name: nameController.text,
+      isTRMode: isTRMode,
+      rows: _currentRows(),
+    );
 
     if (mounted) setState(() {});
   }
@@ -1258,7 +1182,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     warnedDuplicateRows.clear();
     _trFromFr.clear();
     _hiddenFr.clear();
-    _activeDraftId = null;
+    _draftManager.activeDraftId = null;
     _resetHistory();
 
     amountRevision.value++;
@@ -1288,7 +1212,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     // Save the current list only if it is different from the selected draft.
     // If the selected draft is already open, save its latest changes
     // and keep the current screen as it is.
-    if (_activeDraftId == targetId) {
+    if (_draftManager.activeDraftId == targetId) {
       await _saveCurrentDraft();
       return;
     }
@@ -1331,7 +1255,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     setState(() {
       isTRMode = draft['isTRMode'] as bool? ?? false;
       nameController.text = draft['name'] as String? ?? '';
-      _activeDraftId = draft['id'] as String?;
+      _draftManager.activeDraftId = draft['id'] as String?;
 
       for (int i = 0; i < rows.length && i < numControllers.length; i++) {
         numControllers[i].text = rows[i]['num'] as String? ?? '';
@@ -1349,186 +1273,18 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     _scheduleWorkingSave();
   }
 
-  Future<void> _showDrafts() async {
+  Future<void> _openDraftsList() async {
     hideKeyboard();
 
-    await _loadDrafts();
-
+    await _draftManager.load();
     if (!mounted) return;
 
-    final Set<String> selectedDraftIds = {};
-
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            final sortedDrafts = List<Map<String, dynamic>>.from(_drafts)
-              ..sort((a, b) {
-                final aTime =
-                    a['createdAt'] as int? ?? a['updatedAt'] as int? ?? 0;
-                final bTime =
-                    b['createdAt'] as int? ?? b['updatedAt'] as int? ?? 0;
-
-                // Newest first; oldest remains at the bottom.
-                return bTime.compareTo(aTime);
-              });
-
-            final isSelecting = selectedDraftIds.isNotEmpty;
-
-            return AlertDialog(
-              title: Row(
-                children: [
-                  const Icon(Icons.drafts_outlined),
-                  const SizedBox(width: 8),
-                  const Expanded(child: Text('Drafts')),
-                  Text(
-                    '${sortedDrafts.length}',
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                ],
-              ),
-              content: SizedBox(
-                width: double.maxFinite,
-                child:
-                    sortedDrafts.isEmpty
-                        ? const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 24),
-                          child: Center(child: Text('No drafts saved yet')),
-                        )
-                        : ListView.separated(
-                          shrinkWrap: true,
-                          itemCount: sortedDrafts.length,
-                          separatorBuilder: (_, _) => const Divider(height: 1),
-                          itemBuilder: (context, index) {
-                            final draft = sortedDrafts[index];
-                            final id = draft['id'] as String;
-                            final rows = draft['rows'] as List<dynamic>? ?? [];
-                            final selected = selectedDraftIds.contains(id);
-
-                            final date = DateTime.fromMillisecondsSinceEpoch(
-                              draft['updatedAt'] as int? ?? 0,
-                            );
-
-                            final dateText =
-                                '${date.day.toString().padLeft(2, '0')}/'
-                                '${date.month.toString().padLeft(2, '0')}/'
-                                '${date.year} '
-                                '${date.hour.toString().padLeft(2, '0')}:'
-                                '${date.minute.toString().padLeft(2, '0')}';
-
-                            return ListTile(
-                              selected: selected,
-                              leading: Icon(
-                                selected
-                                    ? Icons.check_circle
-                                    : Icons.description_outlined,
-                                color: selected ? Colors.blue : null,
-                              ),
-                              title: Text(
-                                _getDraftTitle(draft),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              subtitle: Text(
-                                '${rows.length} entries • $dateText',
-                              ),
-                              onLongPress: () {
-                                setDialogState(() {
-                                  if (selected) {
-                                    selectedDraftIds.remove(id);
-                                  } else {
-                                    selectedDraftIds.add(id);
-                                  }
-                                });
-                              },
-                              onTap: () async {
-                                if (isSelecting) {
-                                  setDialogState(() {
-                                    if (selected) {
-                                      selectedDraftIds.remove(id);
-                                    } else {
-                                      selectedDraftIds.add(id);
-                                    }
-                                  });
-                                  return;
-                                }
-
-                                Navigator.pop(dialogContext);
-                                await _openDraft(draft);
-                              },
-                            );
-                          },
-                        ),
-              ),
-              actions: [
-                if (isSelecting)
-                  TextButton.icon(
-                    onPressed: () async {
-                      final count = selectedDraftIds.length;
-
-                      final confirmed = await showDialog<bool>(
-                        context: dialogContext,
-                        builder:
-                            (confirmContext) => AlertDialog(
-                              title: const Text('Delete drafts?'),
-                              content: Text(
-                                'Delete $count selected '
-                                '${count == 1 ? 'draft' : 'drafts'}? '
-                                'This cannot be undone.',
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed:
-                                      () =>
-                                          Navigator.pop(confirmContext, false),
-                                  child: const Text('Cancel'),
-                                ),
-                                TextButton(
-                                  onPressed:
-                                      () => Navigator.pop(confirmContext, true),
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: Colors.red,
-                                  ),
-                                  child: const Text('Delete'),
-                                ),
-                              ],
-                            ),
-                      );
-
-                      if (confirmed != true) return;
-
-                      final idsToDelete = Set<String>.from(selectedDraftIds);
-
-                      _drafts.removeWhere(
-                        (draft) => idsToDelete.contains(draft['id']),
-                      );
-
-                      if (_activeDraftId != null &&
-                          idsToDelete.contains(_activeDraftId)) {
-                        _activeDraftId = null;
-                      }
-
-                      await _persistDrafts();
-
-                      if (!mounted) return;
-
-                      selectedDraftIds.clear();
-                      setDialogState(() {});
-                      setState(() {});
-                    },
-                    icon: const Icon(Icons.delete_outline),
-                    label: Text('Delete (${selectedDraftIds.length})'),
-                    style: TextButton.styleFrom(foregroundColor: Colors.red),
-                  ),
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('Close'),
-                ),
-              ],
-            );
-          },
-        );
+    await DraftsDialog.show(
+      context,
+      manager: _draftManager,
+      onOpen: _openDraft,
+      onChanged: () {
+        if (mounted) setState(() {});
       },
     );
   }
@@ -1541,14 +1297,14 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
     addNewRow();
     _loadMode();
-    _loadDrafts();
+    _refreshDrafts();
     _loadTodayReceiptCount();
 
     // Check every 20 seconds while the app is open.
-    _autoTrTimer = Timer.periodic(
-      const Duration(seconds: 20),
-      (_) => _checkAutoTrSchedule(),
-    );
+    _autoTrTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      _checkAutoTrSchedule();
+      _purgeExpiredDrafts();
+    });
   }
 
   Future<void> _loadMode() async {
@@ -2160,7 +1916,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       }
 
       warnedDuplicateRows.clear();
-      _activeDraftId = null;
+      _draftManager.activeDraftId = null;
 
       addNewRow();
       amountRevision.value++;
@@ -2233,7 +1989,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       if (!keepName) nameController.clear();
 
       warnedDuplicateRows.clear();
-      _activeDraftId = null;
+      _draftManager.activeDraftId = null;
 
       addNewRow();
       amountRevision.value++;
