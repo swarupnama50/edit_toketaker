@@ -25,7 +25,7 @@ class ThermalPrinterService {
   static const String _shiftKey = 'print_shift_dots';
   static const int maxShiftDots = 24; // 3 mm
   static const int stepDots = 4; // 0.5 mm per tap
-  static const int defaultShiftDots = 16; // 2 mm, moved right
+  static const int defaultShiftDots = -16; // 2 mm, moved left
 
   static Future<int> loadShift() async {
     final prefs = await SharedPreferences.getInstance();

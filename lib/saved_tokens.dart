@@ -155,6 +155,9 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
   Set<String> _baseSelection = {};
   Offset? _dragPos;
   Timer? _autoScrollTimer;
+  // Highlight flash for the image you just closed or restored.
+  final Set<String> _flashPaths = {};
+  Timer? _flashTimer;
 
   List<File> get _current => _inTrash ? _trash : _receipts;
   bool get _isSelecting => _selectedPaths.isNotEmpty;
@@ -188,6 +191,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
   @override
   void dispose() {
     _autoScrollTimer?.cancel();
+    _flashTimer?.cancel();
     _scroll.dispose();
     super.dispose();
   }
@@ -610,15 +614,46 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
           ),
     );
   }
+  // ---------- FLASH ----------
 
+  void _flash(Iterable<String> paths, {bool scroll = true}) {
+    final list = paths.toList();
+    if (list.isEmpty) return;
+
+    _flashTimer?.cancel();
+    setState(() {
+      _flashPaths
+        ..clear()
+        ..addAll(list);
+    });
+
+    if (scroll) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final ctx = _cellKeys[list.first]?.currentContext;
+        if (ctx == null) return;
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.3,
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOut,
+        );
+      });
+    }
+
+    _flashTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(_flashPaths.clear);
+    });
+  }
   // ---------- OPEN / SHARE ----------
 
   Future<void> _openReceipt(File file, List<File> dayFiles) async {
     final initialIndex = dayFiles.indexWhere((item) => item.path == file.path);
+    final trashBefore = _trash.map((f) => ReceiptTotals.nameOf(f)).toSet();
 
-    await Navigator.push(
+    final result = await Navigator.push<Object?>(
       context,
-      _fadeRoute(
+      _fadeRoute<Object?>(
         ReceiptViewerScreen(
           files: dayFiles,
           initialIndex: initialIndex < 0 ? 0 : initialIndex,
@@ -632,6 +667,29 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
     if (!mounted) return;
     await _reloadSaved();
     await _loadTrash();
+    if (!mounted) return;
+
+    // Restored inside the viewer: show them in the saved list.
+    final restored =
+        _receipts
+            .where((f) => trashBefore.contains(ReceiptTotals.nameOf(f)))
+            .map((f) => f.path)
+            .toList();
+    if (restored.isNotEmpty) {
+      setState(() => _inTrash = false);
+      _flash(restored);
+      return;
+    }
+
+    // Flash the image you just closed. If the viewer returns the index it
+    // was on, use that. Otherwise use the one you tapped.
+    var lastPath = file.path;
+    if (result is int && result >= 0 && result < dayFiles.length) {
+      lastPath = dayFiles[result].path;
+    }
+    if (_current.any((f) => f.path == lastPath)) {
+      _flash([lastPath], scroll: lastPath != file.path);
+    }
   }
 
   Future<void> _shareFiles(List<File> files) async {
@@ -730,6 +788,8 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
     final files = _selectedFiles;
     if (files.isEmpty) return;
 
+    final names = files.map((f) => ReceiptTotals.nameOf(f)).toSet();
+
     var failed = 0;
     for (final file in files) {
       try {
@@ -742,6 +802,18 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
     _selectedPaths.clear();
     await _reloadSaved();
     await _loadTrash();
+    if (!mounted) return;
+
+    // Go to the saved list and flash the restored images.
+    final restored =
+        _receipts
+            .where((f) => names.contains(ReceiptTotals.nameOf(f)))
+            .map((f) => f.path)
+            .toList();
+    if (restored.isNotEmpty) {
+      setState(() => _inTrash = false);
+      _flash(restored);
+    }
 
     _showSnack(
       failed == 0
@@ -908,7 +980,19 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
                           ),
                         ),
                       ),
-
+                      // Flash for the image just closed or restored
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: AnimatedOpacity(
+                            opacity: _flashPaths.contains(file.path) ? 1 : 0,
+                            duration: const Duration(milliseconds: 500),
+                            curve: Curves.easeOut,
+                            child: Container(
+                              color: Colors.amber.withValues(alpha: 0.5),
+                            ),
+                          ),
+                        ),
+                      ),
                       // 4. Selection check circle (unchanged)
                       // 4. Selection check circle
                       Positioned(
