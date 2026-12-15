@@ -310,3 +310,5 @@ class ThermalPrinterService {
     }
   }
 }
+
+//this will make the text width and height only? this will not make the num rows long i mean image more long?

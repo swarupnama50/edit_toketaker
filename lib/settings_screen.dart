@@ -20,6 +20,7 @@ class SettingsKeys {
   static const int autoTrDefaultHour = 16;
   static const int autoTrDefaultMinute = 35;
   static const String clearAfterSave = 'clear_after_save';
+  static const String valueSizeLevel = 'value_size_level';
   static const bool clearAfterSaveDefault = false;
 
   // TR mode is switched off automatically at 7:00 PM.
@@ -61,6 +62,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   static const Color _mutedText = Color(0xFF687282);
 
   bool _clearAfterSave = SettingsKeys.clearAfterSaveDefault;
+  int _valueSize = 0; // 0 = default, +1 bigger, -1 smaller
 
   static const _saveChoices = [
     _Choice(
@@ -176,6 +178,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
       _printerName = printer;
       _printShift = shift;
+      _valueSize = (prefs.getInt(SettingsKeys.valueSizeLevel) ?? 0).clamp(
+        -3,
+        3,
+      );
       _numberController.text = number;
       _savedNumber = number;
       _loaded = true;
@@ -532,6 +538,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Future<void> _changeValueSize(int delta) async {
+    final next = (_valueSize + delta).clamp(-3, 3);
+    setState(() => _valueSize = next);
+    await _prefs.setInt(SettingsKeys.valueSizeLevel, next);
+  }
+
+  String get _valueSizeText {
+    if (_valueSize == 0) return 'Default (0)';
+    return _valueSize > 0 ? 'Bigger (+$_valueSize)' : 'Smaller ($_valueSize)';
+  }
+
   Future<void> _changeShift(int delta) async {
     final next = (_printShift + delta).clamp(
       -ThermalPrinterService.maxShiftDots,
@@ -756,6 +773,69 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               value,
                             );
                           },
+                        ),
+                      ],
+                    ),
+
+                    _card(
+                      icon: Icons.format_size,
+                      title: 'Receipt text size',
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Num, FR, SR, TR values',
+                                style: TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                _valueSizeText,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: _primaryColor,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed:
+                                          _valueSize > -3
+                                              ? () => _changeValueSize(-1)
+                                              : null,
+                                      icon: const Icon(Icons.remove),
+                                      label: const Text('Smaller'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed:
+                                          _valueSize < 3
+                                              ? () => _changeValueSize(1)
+                                              : null,
+                                      icon: const Icon(Icons.add),
+                                      label: const Text('Bigger'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              const Text(
+                                'Changes the size of the values on newly saved '
+                                'images. Headers and Total stay the same.',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: _mutedText,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),

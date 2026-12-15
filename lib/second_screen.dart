@@ -24,6 +24,8 @@ class TokenSaver {
   static const String _trCounterDayKey = 'receipt_counter_tr_day';
   static const String _saveToDeviceGalleryKey = 'save_to_device_gallery';
   static const String _saveDestinationKey = 'save_destination';
+  static const String _valueSizeKey =
+      'value_size_level'; // same as SettingsKeys.valueSizeLevel
   // static const String _colorCounterKey = 'receipt_color_counter';
 
   static bool _busy = false;
@@ -299,9 +301,13 @@ class TokenSaver {
       // final colorIndex = await _peekColorIndex();
       final receiptNo = await _peekReceiptNo(directory, isTRMode);
 
+      final prefs = await SharedPreferences.getInstance();
+      final sizeLevel = (prefs.getInt(_valueSizeKey) ?? 0).clamp(-3, 3);
+
       if (!context.mounted) return false;
 
       final receipt = _ReceiptView(
+        valueSizeLevel: sizeLevel,
         data: data,
         name: name,
         isTR: isTRMode,
@@ -560,8 +566,10 @@ class _ReceiptView extends StatelessWidget {
   final Color background;
   final DateTime time;
   final TextScaler textScaler;
+  final int valueSizeLevel; // 0 = default, +1 bigger, -1 smaller
 
   const _ReceiptView({
+    this.valueSizeLevel = 0,
     required this.data,
     required this.name,
     required this.isTR,
@@ -598,7 +606,8 @@ class _ReceiptView extends StatelessWidget {
       style: style,
       children: [
         TextSpan(
-          text: '${two(dt.day)}/${two(dt.month)}/${two(dt.year % 100)} | '
+          text:
+              '${two(dt.day)}/${two(dt.month)}/${two(dt.year % 100)} | '
               '${two(hour12)}',
         ),
         // Bold colon so it survives black and white printing.
@@ -659,7 +668,7 @@ class _ReceiptView extends StatelessWidget {
         value.isEmpty ? ' ' : value,
         TextStyle(
           color: Colors.black,
-          fontSize: isHeader ? 14 : 17,
+          fontSize: isHeader ? 14.0 : (widen ? 17.0 + valueSizeLevel : 17.0),
           fontWeight: isHeader ? FontWeight.w600 : FontWeight.w500,
           height: 1.1,
         ),
@@ -671,11 +680,11 @@ class _ReceiptView extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         align == TextAlign.left ? inset : 3 + shift * 2,
-        isHeader ? 5 : 2.8,
+        isHeader ? 5 : 3.0,
         align == TextAlign.right ? inset : 3,
-        isHeader ? 5 : 2.8,
+        isHeader ? 5 : 3.0,
       ),
-       child:
+      child:
           widen
               ? Transform.scale(
                 scaleX: _valueWidthScale,
@@ -822,11 +831,8 @@ class _ReceiptView extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 6),
-                                Text.rich(
-                      _dateSpan(
-                        time,
-                        dateStyle.copyWith(color: Colors.black),
-                      ),
+                    Text.rich(
+                      _dateSpan(time, dateStyle.copyWith(color: Colors.black)),
                       maxLines: 1,
                       softWrap: false,
                     ),
