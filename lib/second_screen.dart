@@ -646,7 +646,7 @@ class _ReceiptView extends StatelessWidget {
   }
 
   // How much wider the values are drawn (1.0 = normal). Height is unchanged.
-  static const double _valueWidthScale = 1.20;
+  static const double _valueWidthScale = 1.065;
 
   Widget _cell(
     String value, {
@@ -668,7 +668,7 @@ class _ReceiptView extends StatelessWidget {
         value.isEmpty ? ' ' : value,
         TextStyle(
           color: Colors.black,
-          fontSize: isHeader ? 14.0 : (widen ? 17.0 + valueSizeLevel : 17.0),
+          fontSize: isHeader ? 14.0 : (widen ? 19.0 + valueSizeLevel : 17.0),
           fontWeight: isHeader ? FontWeight.w600 : FontWeight.w500,
           height: 1.1,
         ),
@@ -680,9 +680,9 @@ class _ReceiptView extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         align == TextAlign.left ? inset : 3 + shift * 2,
-        isHeader ? 5 : 3.0,
+        isHeader ? 5 : 2.4,
         align == TextAlign.right ? inset : 3,
-        isHeader ? 5 : 3.0,
+        isHeader ? 5 : 2.4,
       ),
       child:
           widen

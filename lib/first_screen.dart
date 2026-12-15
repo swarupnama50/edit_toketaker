@@ -35,8 +35,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   static const Color _primaryColor = Color(0xFF2878D0);
   static const Color _borderColor = Color(0xFFD5D9E0);
 
-  static const String _uGuideShownKey = 'u_guide_shown';
-
   // ===== In-app keyboard (NEW) =====
 
   bool _useCustomKeyboard = true; // default ON
@@ -772,107 +770,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _showFirstInstallGuide() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    if (prefs.getBool(_uGuideShownKey) ?? false) return;
-    if (!mounted) return;
-
-    // Wait until the main screen is rendered.
-    await Future.delayed(const Duration(milliseconds: 500));
-
-    if (!mounted) return;
-
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-          ),
-          title: const Column(
-            children: [
-              Icon(Icons.touch_app, size: 38, color: _primaryColor),
-              SizedBox(height: 8),
-              Text('Quick Tip: Use i', textAlign: TextAlign.center),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Fill multiple amount boxes at once! using i',
-                style: TextStyle(fontSize: 14),
-              ),
-              const SizedBox(height: 18),
-
-              Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE6F4FF),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: _primaryColor.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.lightbulb_outline, color: _primaryColor),
-                      SizedBox(width: 8),
-                      Text(
-                        'Enter 10i',
-                        style: TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.bold,
-                          color: _primaryColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 12),
-
-              const Text(
-                'Type 10i in an amount box. '
-                'The app automatically fills the eligible blank '
-                'amount boxes below with ₹10.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13),
-              ),
-            ],
-          ),
-          actions: [
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _primaryColor,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                ),
-                onPressed: () {
-                  Navigator.pop(dialogContext);
-                },
-                child: const Text("Got it! Let's Start"),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-
-    await prefs.setBool(_uGuideShownKey, true);
-  }
-
   Future<void> _refreshDrafts() async {
     await _draftManager.load();
     if (mounted) setState(() {});
@@ -1316,10 +1213,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
     await _restoreWorkingState(savedMode);
     await _checkAutoTrSchedule();
-
-    if (mounted) {
-      await _showFirstInstallGuide();
-    }
   }
 
   Future<void> _saveMode(bool value) async {
