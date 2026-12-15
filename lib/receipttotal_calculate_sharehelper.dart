@@ -99,11 +99,12 @@ class ReceiptNumbers {
 /// and type. Trash/restore changes this. The number printed on the image
 /// does not.
 class ReceiptPosition {
-  static String labelFor(
-    File file,
-    List<File> saved,
-    Map<String, ReceiptNumber> numbers,
-  ) {
+static String labelFor(
+  File file,
+  List<File> saved,
+  Map<String, ReceiptNumber> numbers, {
+  bool numberOnly = false,
+}) {
     final tr = numbers[ReceiptTotals.nameOf(file)]?.tr ?? false;
     final d = file.lastModifiedSync();
 
@@ -122,6 +123,7 @@ class ReceiptPosition {
 
     final i = group.indexWhere((f) => f.path == file.path);
     final n = i < 0 ? 1 : i + 1;
+    if (numberOnly) return '$n';
     return tr ? 'TR $n' : '$n';
   }
 }
@@ -134,18 +136,18 @@ class ReceiptCaption {
       await ReceiptStorage.receiptsDir(),
     );
     return [
-      for (final file in files) ReceiptPosition.labelFor(file, saved, numbers),
+      for (final file in files)
+        ReceiptPosition.labelFor(file, saved, numbers, numberOnly: true),
     ];
   }
 }
-
 class ShareHelper {
   static const MethodChannel _channel = MethodChannel('token_taker/whatsapp');
   static const String modeKey = 'share_mode';
   static const String numberKey = 'share_whatsapp_number';
   static const String captionKey = 'share_with_caption';
 
-  // Defaults: 2 = Normal share, caption off.
+  // Defaults: 1 = Normal share, caption off.
   static const int defaultMode = 1;
   static const bool defaultCaption = false;
 

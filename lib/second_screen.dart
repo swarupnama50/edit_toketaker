@@ -590,12 +590,25 @@ class _ReceiptView extends StatelessWidget {
     return (index == 0 || index == data.length - 1) ? 'X' : '';
   }
 
-  String _dateText(DateTime dt) {
+  TextSpan _dateSpan(DateTime dt, TextStyle style) {
     String two(int n) => n.toString().padLeft(2, '0');
     final hour12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
     final period = dt.hour >= 12 ? 'PM' : 'AM';
-    return '${two(dt.day)}/${two(dt.month)}/${two(dt.year % 100)} | '
-        '${two(hour12)}:${two(dt.minute)} $period';
+    return TextSpan(
+      style: style,
+      children: [
+        TextSpan(
+          text: '${two(dt.day)}/${two(dt.month)}/${two(dt.year % 100)} | '
+              '${two(hour12)}',
+        ),
+        // Bold colon so it survives black and white printing.
+        const TextSpan(
+          text: ':',
+          style: TextStyle(fontWeight: FontWeight.w900),
+        ),
+        TextSpan(text: '${two(dt.minute)} $period'),
+      ],
+    );
   }
 
   double _textWidth(String text, TextStyle style) {
@@ -623,6 +636,9 @@ class _ReceiptView extends StatelessWidget {
     );
   }
 
+  // How much wider the values are drawn (1.0 = normal). Height is unchanged.
+  static const double _valueWidthScale = 1.20;
+
   Widget _cell(
     String value, {
     bool isHeader = false,
@@ -630,26 +646,44 @@ class _ReceiptView extends StatelessWidget {
     double inset = 0,
     double shift = 0, // moves centered text to the right
   }) {
+    final widen = !isHeader && value.trim() != 'X';
+    final scaleAlignment =
+        align == TextAlign.left
+            ? Alignment.centerLeft
+            : align == TextAlign.right
+            ? Alignment.centerRight
+            : Alignment.center;
+
+    final text = Text.rich(
+      _withSmallRupee(
+        value.isEmpty ? ' ' : value,
+        TextStyle(
+          color: Colors.black,
+          fontSize: isHeader ? 14 : 17,
+          fontWeight: isHeader ? FontWeight.w600 : FontWeight.w500,
+          height: 1.1,
+        ),
+        4,
+      ),
+      textAlign: align,
+    );
+
     return Padding(
       padding: EdgeInsets.fromLTRB(
         align == TextAlign.left ? inset : 3 + shift * 2,
-        isHeader ? 5 : 2.2,
+        isHeader ? 5 : 2.8,
         align == TextAlign.right ? inset : 3,
-        isHeader ? 5 : 2.2,
+        isHeader ? 5 : 2.8,
       ),
-      child: Text.rich(
-        _withSmallRupee(
-          value.isEmpty ? ' ' : value,
-          TextStyle(
-            color: Colors.black,
-            fontSize: isHeader ? 14 : 17,
-            fontWeight: isHeader ? FontWeight.w600 : FontWeight.w500,
-            height: 1.1,
-          ),
-          4,
-        ),
-        textAlign: align,
-      ),
+       child:
+          widen
+              ? Transform.scale(
+                scaleX: _valueWidthScale,
+                scaleY: 1.0,
+                alignment: scaleAlignment,
+                child: text,
+              )
+              : text,
     );
   }
 
@@ -788,11 +822,13 @@ class _ReceiptView extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      _dateText(time),
+                                Text.rich(
+                      _dateSpan(
+                        time,
+                        dateStyle.copyWith(color: Colors.black),
+                      ),
                       maxLines: 1,
                       softWrap: false,
-                      style: dateStyle.copyWith(color: Colors.black),
                     ),
                     SizedBox(width: dateRightPad),
                   ],

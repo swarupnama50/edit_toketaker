@@ -139,11 +139,9 @@ class AppKeyboard extends StatelessWidget {
 
   Widget _spacer() => const Expanded(flex: 2, child: SizedBox());
 
-  // HP in normal mode, i in amountMode — same top-left slot
+  // Row 1 left slot: HP in normal mode, empty in amountMode.
   Widget _hpOrIKey() {
-    if (amountMode) {
-      return _letter('i');
-    }
+    if (amountMode) return _spacer();
     return _letter('HP');
   }
 
@@ -179,7 +177,7 @@ class AppKeyboard extends StatelessWidget {
             // Row 2: AP  4  5  6  Back
             Row(
               children: [
-                amountMode ? _spacer() : _letter('AP'),
+                amountMode ? _letter('i') : _letter('AP'),
                 _digit('4'),
                 _digit('5'),
                 _digit('6'),
@@ -211,7 +209,7 @@ class AppKeyboard extends StatelessWidget {
                             '0',
                             () => onKey('0'),
                             fontSize: 21,
-                            flex: 3,
+                            flex: 6, // same width as 7 + 8
                             popup: true,
                           ),
                           _key(
@@ -220,7 +218,7 @@ class AppKeyboard extends StatelessWidget {
                             color: const Color.fromARGB(255, 187, 161, 211),
                             textColor: Colors.black,
                             fontSize: 15,
-                            flex: 6,
+                            flex: 3, // same width as 9
                           ),
                         ],
                       ),

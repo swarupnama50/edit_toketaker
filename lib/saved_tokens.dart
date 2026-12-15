@@ -57,11 +57,18 @@ class ReceiptStorage {
     }
   }
 
-  /// True if the user manually restored this receipt from Trash.
-  static bool isRestored(File file) =>
-      File(
-        '${file.parent.path}/${ReceiptTotals.nameOf(file)}.restored',
-      ).existsSync();
+  /// True if the user restored this receipt from Trash TODAY.
+  /// After the day ends, it is treated as old again and goes back to Trash.
+  static bool isRestored(File file) {
+    final marker = File(
+      '${file.parent.path}/${ReceiptTotals.nameOf(file)}.restored',
+    );
+    if (!marker.existsSync()) return false;
+
+    final m = marker.lastModifiedSync();
+    final now = DateTime.now();
+    return m.year == now.year && m.month == now.month && m.day == now.day;
+  }
 
   /// True if the receipt belongs to a date before today.
   static bool isOld(File file) {
@@ -108,7 +115,7 @@ class ReceiptStorage {
     final marker = File(
       '${target.path}/${ReceiptTotals.nameOf(file)}.restored',
     );
-    await marker.create(recursive: true);
+      await marker.writeAsString('restored', flush: true);
   }
 
   static Future<void> deleteForever(File file) async {
@@ -138,7 +145,8 @@ class SavedReceiptsScreen extends StatefulWidget {
   State<SavedReceiptsScreen> createState() => _SavedReceiptsScreenState();
 }
 
-class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
+class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
+    with WidgetsBindingObserver {
   late List<File> _receipts;
   List<File> _trash = [];
   final Set<String> _selectedPaths = {};
@@ -178,6 +186,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
 
     _receipts =
         widget.receipts
@@ -197,10 +206,23 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _autoScrollTimer?.cancel();
     _flashTimer?.cancel();
     _scroll.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshAll();
+  }
+
+  Future<void> _refreshAll() async {
+    if (!mounted) return;
+    await _reloadSaved();
+    if (!mounted) return;
+    await _loadTrash();
   }
 
   bool _isTR(File f) => _numbers[ReceiptTotals.nameOf(f)]?.tr ?? false;
