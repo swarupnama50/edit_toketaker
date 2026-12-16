@@ -509,6 +509,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  // Current image number for today. 0 means nothing saved yet.
+  int _currentNo({required bool tr}) {
+    final now = DateTime.now();
+    final today = '${now.year}-${now.month}-${now.day}';
+    final savedDay = _prefs.getString(
+      tr ? 'receipt_counter_tr_day' : 'receipt_counter_day',
+    );
+    if (savedDay != today) return 0; // new day starts from 0
+    return _prefs.getInt(
+          tr ? 'receipt_counter_tr_value' : 'receipt_counter_value',
+        ) ??
+        0;
+  }
+
   // Sets the number printed on the NEXT saved image (before the name).
   // Uses the same counters TokenSaver reads. The gallery position
   // numbers are not affected.
@@ -532,7 +546,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
 
     _resetController.clear();
-    if (mounted) FocusScope.of(context).unfocus();
+    if (mounted) {
+      FocusScope.of(context).unfocus();
+      setState(() {});
+    }
     widget.showMessage(
       'Next ${_resetTr ? 'TR' : 'FR, SR'} image will start at $n',
     );
@@ -635,7 +652,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       children: [
                         _valueTile(
                           icon: Icons.send_outlined,
-                          title: 'When Share is tapped',
+                          title: 'Share to',
                           value: _labelFor(_shareChoices, _shareMode),
                           extraValue:
                               _shareMode == 0
@@ -842,7 +859,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                     _card(
                       icon: Icons.format_list_numbered,
-                      title: 'Image number reset',
+                      title: 'Image no. reset',
                       children: [
                         Padding(
                           padding: const EdgeInsets.all(16),
@@ -852,14 +869,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               Row(
                                 children: [
                                   ChoiceChip(
-                                    label: const Text('FR, SR'),
+                                    label: Text(
+                                      'FR, SR : ${_currentNo(tr: false)}',
+                                    ),
                                     selected: !_resetTr,
                                     onSelected:
                                         (_) => setState(() => _resetTr = false),
                                   ),
                                   const SizedBox(width: 8),
                                   ChoiceChip(
-                                    label: const Text('TR'),
+                                    label: Text('TR : ${_currentNo(tr: true)}'),
                                     selected: _resetTr,
                                     onSelected:
                                         (_) => setState(() => _resetTr = true),
