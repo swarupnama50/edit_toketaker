@@ -1,0 +1,221 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:permission_handler/permission_handler.dart';
+
+/// One encrypted image. The file name holds the save time, the source and
+/// the restore day, so the list can be shown without decrypting.
+/// Name: <millis>_<a|d>[_r<yyyymmdd>].enc
+class VaultItem {
+  final File file;
+  final DateTime savedAt;
+  final bool fromDevice;
+  final String? restoredDay;
+
+  VaultItem._(this.file, this.savedAt, this.fromDevice, this.restoredDay);
+
+  static VaultItem? parse(File file) {
+    final m = RegExp(
+      r'^(\d+)_([ad])(?:_r(\d{8}))?\.enc$',
+    ).firstMatch(file.uri.pathSegments.last);
+    if (m == null) return null;
+    return VaultItem._(
+      file,
+      DateTime.fromMillisecondsSinceEpoch(int.parse(m[1]!)),
+      m[2] == 'd',
+      m[3],
+    );
+  }
+}
+
+/// meta keeps number, TR and total INSIDE the encrypted file,
+/// so they survive a reinstall.
+class VaultData {
+  final Map<String, dynamic> meta;
+  final Uint8List image;
+  VaultData(this.meta, this.image);
+}
+
+class Vault {
+  Vault._();
+
+  // Android shared storage: survives uninstall.
+  static const _root = '/storage/emulated/0/Documents/.TokenTaker';
+  static const _keyName = 'vault_key';
+  static const _secure = FlutterSecureStorage();
+  static final _aes = AesGcm.with256bits();
+  static SecretKey? _key;
+
+  static Future<bool> requestAccess() async {
+    if (await Permission.manageExternalStorage.request().isGranted) {
+      return true;
+    }
+    // Android 10 and below.
+    return Permission.storage.request().isGranted;
+  }
+
+  static File get _config => File('$_root/vault.json');
+
+  /// True if a vault already exists (for example after a reinstall).
+  static Future<bool> exists() => _config.exists();
+
+  /// Loads the key kept on this phone. False = ask for the recovery code.
+  static Future<bool> openSaved() async {
+    if (!await exists()) return false;
+    try {
+      final saved = await _secure.read(key: _keyName);
+      if (saved == null) return false;
+      return _check(SecretKey(base64Decode(saved)));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// First time: creates the vault. Later: unlocks it.
+  /// Returns false if the code is wrong. Use at least 8 characters.
+  static Future<bool> unlock(String code) async {
+    await Directory('$_root/active').create(recursive: true);
+    await Directory('$_root/trash').create(recursive: true);
+
+    final isNew = !await exists();
+    final Uint8List salt;
+    if (isNew) {
+      final r = Random.secure();
+      salt = Uint8List.fromList(List.generate(16, (_) => r.nextInt(256)));
+    } else {
+      salt = base64Decode(jsonDecode(await _config.readAsString())['salt']);
+    }
+
+    final key = await Pbkdf2(
+      macAlgorithm: Hmac.sha256(),
+      iterations: 150000,
+      bits: 256,
+    ).deriveKeyFromPassword(password: code.trim(), nonce: salt);
+
+    if (isNew) {
+      final box = await _aes.encrypt(utf8.encode('ok'), secretKey: key);
+      await _config.writeAsString(
+        jsonEncode({
+          'salt': base64Encode(salt),
+          'check': base64Encode(box.concatenation()),
+        }),
+        flush: true,
+      );
+      _key = key;
+    } else if (!await _check(key)) {
+      return false;
+    }
+
+    await _secure.write(
+      key: _keyName,
+      value: base64Encode(await key.extractBytes()),
+    );
+    return true;
+  }
+
+  static Future<bool> _check(SecretKey key) async {
+    try {
+      final json = jsonDecode(await _config.readAsString());
+      await _decrypt(base64Decode(json['check']), key);
+      _key = key;
+      return true;
+    } on SecretBoxAuthenticationError {
+      return false;
+    }
+  }
+
+  static Future<List<int>> _decrypt(List<int> bytes, SecretKey key) =>
+      _aes.decrypt(
+        SecretBox.fromConcatenation(bytes, nonceLength: 12, macLength: 16),
+        secretKey: key,
+      );
+
+  /// Encrypts, writes, reads back and compares. Throws if anything is wrong,
+  /// so the caller deletes the original only after this returns.
+  static Future<File> add(
+    Uint8List image, {
+    required DateTime savedAt,
+    required bool fromDevice,
+    Map<String, dynamic> meta = const {},
+  }) async {
+    final head = utf8.encode(jsonEncode(meta));
+    final length = ByteData(4)..setUint32(0, head.length);
+    final plain =
+        (BytesBuilder()
+              ..add(length.buffer.asUint8List())
+              ..add(head)
+              ..add(image))
+            .takeBytes();
+    final box = await _aes.encrypt(plain, secretKey: _key!);
+
+    var millis = savedAt.millisecondsSinceEpoch;
+    final kind = fromDevice ? 'd' : 'a';
+    while (await File('$_root/active/${millis}_$kind.enc').exists()) {
+      millis++;
+    }
+    final path = '$_root/active/${millis}_$kind.enc';
+    final temp = File('$path.tmp');
+    await temp.writeAsBytes(box.concatenation(), flush: true);
+
+    final back = await _decrypt(await temp.readAsBytes(), _key!);
+    if (!listEquals(back, plain)) {
+      await temp.delete();
+      throw Exception('Encrypted copy does not match.');
+    }
+    return temp.rename(path);
+  }
+
+  static Future<VaultData> read(File file) async {
+    final plain = Uint8List.fromList(
+      await _decrypt(await file.readAsBytes(), _key!),
+    );
+    final n = ByteData.sublistView(plain, 0, 4).getUint32(0);
+    return VaultData(
+      jsonDecode(utf8.decode(plain.sublist(4, 4 + n))),
+      plain.sublist(4 + n),
+    );
+  }
+
+  static Future<List<VaultItem>> list({bool trash = false}) async {
+    final dir = Directory('$_root/${trash ? 'trash' : 'active'}');
+    if (!await dir.exists()) return [];
+    return dir
+        .listSync()
+        .whereType<File>()
+        .map(VaultItem.parse)
+        .whereType<VaultItem>()
+        .toList()
+      ..sort((a, b) => b.savedAt.compareTo(a.savedAt));
+  }
+
+  static String _day(DateTime d) =>
+      '${d.year}${'${d.month}'.padLeft(2, '0')}${'${d.day}'.padLeft(2, '0')}';
+
+  static String _name(VaultItem i, {String? restored}) =>
+      '${i.savedAt.millisecondsSinceEpoch}_${i.fromDevice ? 'd' : 'a'}'
+      '${restored == null ? '' : '_r$restored'}.enc';
+
+  static Future<void> moveToTrash(VaultItem i) =>
+      i.file.rename('$_root/trash/${_name(i)}');
+
+  static Future<void> restoreFromTrash(VaultItem i) => i.file.rename(
+    '$_root/active/${_name(i, restored: _day(DateTime.now()))}',
+  );
+
+  static Future<void> deleteForever(VaultItem i) => i.file.delete();
+
+  /// Same daily rule as app images: older ones go to Trash, not away.
+  static Future<void> trashOld() async {
+    final today = _day(DateTime.now());
+    for (final i in await list()) {
+      if (_day(i.savedAt) != today && i.restoredDay != today) {
+        await moveToTrash(i);
+      }
+    }
+  }
+}
