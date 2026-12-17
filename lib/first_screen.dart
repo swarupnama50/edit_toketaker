@@ -1345,20 +1345,53 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   // go back to the previous row's first amount box:
   //   FR/SR mode -> FR box (even if it already has an amount or is empty)
   //   TR mode    -> TR box (even if it already has an amount or is empty)
+  // Set while going down through filled boxes with Space.
+  FocusNode? _reviewNode;
+
+  // Space on an empty Num box:
+  // first empty FR above -> first empty SR above -> top FR (TR in TR mode).
   void _focusPreviousAvailableAmount(int rowIndex) {
-    if (rowIndex <= 0) return;
+    final rows = [
+      for (int i = 0; i < rowIndex; i++)
+        if (isFirstFilled(i)) i,
+    ];
+    if (rows.isEmpty) return;
 
-    final previousIndex = rowIndex - 1;
+    final columns = [
+      if (!isTRMode) (frControllers, frFocusNodes),
+      (srControllers, srFocusNodes),
+    ];
 
-    // Previous row must have a completed Num (45, 4H, AP, 45V ...).
-    if (!isFirstFilled(previousIndex)) return;
+    _reviewNode = null;
 
-    if (isTRMode) {
-      // TR box is the srControllers box in TR mode.
-      FocusScope.of(context).requestFocus(srFocusNodes[previousIndex]);
-    } else {
-      FocusScope.of(context).requestFocus(frFocusNodes[previousIndex]);
+    for (final (controllers, nodes) in columns) {
+      for (final i in rows) {
+        if (controllers[i].text.trim().isEmpty) {
+          _focusRowField(nodes[i], i);
+          return;
+        }
+      }
     }
+
+    // Everything is filled: start at the top.
+    final nodes = isTRMode ? srFocusNodes : frFocusNodes;
+    _reviewNode = nodes[rows.first];
+    _focusRowField(nodes[rows.first], rows.first);
+  }
+
+  // Rows far off screen aren't built yet, so scroll to them first.
+  Future<void> _focusRowField(FocusNode node, int index) async {
+    if (node.context == null && _listScroll.hasClients) {
+      final p = _listScroll.position;
+      final rowHeight =
+          (p.maxScrollExtent + p.viewportDimension) / numControllers.length;
+
+      _listScroll.jumpTo((index * rowHeight).clamp(0.0, p.maxScrollExtent));
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
+
+    FocusScope.of(context).requestFocus(node);
   }
 
   void moveToNextField(int rowIndex, String currentField) {
@@ -1380,7 +1413,23 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       }
       return;
     }
+    final columnNodes = currentField == 'fr' ? frFocusNodes : srFocusNodes;
 
+    if (columnNodes[rowIndex] == _reviewNode) {
+      for (int i = rowIndex + 1; i < numControllers.length; i++) {
+        if (isFirstFilled(i)) {
+          _reviewNode = columnNodes[i];
+          _focusRowField(columnNodes[i], i);
+          return;
+        }
+      }
+
+      // Reached the bottom: go back to the empty Num box.
+      _reviewNode = null;
+      final next = numControllers.indexWhere((c) => c.text.trim().isEmpty);
+      if (next != -1) _focusRowField(numFocusNodes[next], next);
+      return;
+    }
     if (currentField == 'fr') {
       FocusScope.of(context).requestFocus(srFocusNodes[rowIndex]);
       return;
