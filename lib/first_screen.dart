@@ -807,6 +807,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         'fr': frControllers[i].text,
         'sr': srControllers[i].text,
         'hfr': _hiddenFr[srControllers[i]] ?? '',
+        'trf': _trFromFr.contains(srControllers[i]) ? '1' : '',
       });
     }
 
@@ -887,7 +888,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
       // Restore FR amounts that were hidden while in TR mode.
       _hiddenFr.clear();
+      _trFromFr.clear();
       for (int i = 0; i < rows.length && i < srControllers.length; i++) {
+        if (rows[i]['trf'] == '1') _trFromFr.add(srControllers[i]);
         final hfr = rows[i]['hfr'] as String? ?? '';
         if (hfr.isNotEmpty) _hiddenFr[srControllers[i]] = hfr;
       }
@@ -2124,6 +2127,8 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     if (numControllers[deletedIndex].text.isNotEmpty) return;
 
     int targetIndex = deletedIndex;
+    _trFromFr.remove(srControllers[deletedIndex]);
+    _hiddenFr.remove(srControllers[deletedIndex]);
 
     for (
       int sourceIndex = deletedIndex + 1;
@@ -2140,9 +2145,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
       srControllers[targetIndex].text = srControllers[sourceIndex].text;
 
-      if (_trFromFr.remove(srControllers[sourceIndex])) {
-        _trFromFr.add(srControllers[targetIndex]);
-      }
+      final fromFr = _trFromFr.remove(srControllers[sourceIndex]);
+      _trFromFr.remove(srControllers[targetIndex]);
+      if (fromFr) _trFromFr.add(srControllers[targetIndex]);
 
       final hidden = _hiddenFr.remove(srControllers[sourceIndex]);
       _hiddenFr.remove(srControllers[targetIndex]);
@@ -2491,391 +2496,422 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
     final sortedIndexes = getSortedRowIndexes();
 
-    return Scaffold(
-      resizeToAvoidBottomInset: true,
-      backgroundColor: _pageColor,
-      appBar: AppBar(
-        toolbarHeight: 42, // was 56 (default)
-        leadingWidth: 44,
-        leading: IconButton(
-          tooltip: 'Menu',
-          icon: const Icon(Icons.menu, color: _primaryColor),
-          iconSize: 22,
-          padding: EdgeInsets.zero,
-          onPressed: showAppMenu,
-        ),
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        titleSpacing: 0,
-        title: SizedBox(
-          width: 150,
-          height: 32, // was 40
-          child: TextField(
-            controller: nameController,
-            textAlignVertical: TextAlignVertical.center,
-            style: const TextStyle(fontSize: 15),
-            decoration: const InputDecoration(
-              hintText: 'Enter name',
-              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 0),
-              border: OutlineInputBorder(),
-              isDense: true,
+    final screen = MediaQuery.sizeOf(context);
+    final double keyHeight =
+        screen.height < 500
+            ? (screen.height * 0.085).clamp(28.0, 40.0) // landscape
+            : (screen.height * 0.055).clamp(36.0, 56.0); // portrait, tablet
+
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.1,
+      child: Scaffold(
+        resizeToAvoidBottomInset: true,
+        backgroundColor: _pageColor,
+        appBar: AppBar(
+          toolbarHeight: 42, // was 56 (default)
+          leadingWidth: 44,
+          leading: IconButton(
+            tooltip: 'Menu',
+            icon: const Icon(Icons.menu, color: _primaryColor),
+            iconSize: 22,
+            padding: EdgeInsets.zero,
+            onPressed: showAppMenu,
+          ),
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          titleSpacing: 0,
+          title: SizedBox(
+            width: 150,
+            height: 32, // was 40
+            child: TextField(
+              controller: nameController,
+              textAlignVertical: TextAlignVertical.center,
+              style: const TextStyle(fontSize: 15),
+              decoration: const InputDecoration(
+                hintText: 'Enter name',
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 0,
+                ),
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
             ),
           ),
-        ),
-        actions: [
-          ValueListenableBuilder<int>(
-            valueListenable: amountRevision,
-            builder: (context, _, child) {
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    width: 34,
-                    height: 34,
-                    child: IconButton(
-                      tooltip: 'Undo',
-                      focusNode: _undoFocus,
-                      onPressed:
-                          (_undoStack.isNotEmpty || _historyTimer != null)
-                              ? _undo
-                              : null,
-                      icon: const Icon(Icons.undo),
-                      iconSize: 22,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
+          actions: [
+            ValueListenableBuilder<int>(
+              valueListenable: amountRevision,
+              builder: (context, _, child) {
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 34,
+                      height: 34,
+                      child: IconButton(
+                        tooltip: 'Undo',
+                        focusNode: _undoFocus,
+                        onPressed:
+                            (_undoStack.isNotEmpty || _historyTimer != null)
+                                ? _undo
+                                : null,
+                        icon: const Icon(Icons.undo),
+                        iconSize: 22,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                      ),
                     ),
-                  ),
-                  SizedBox(
-                    width: 34,
-                    height: 34,
-                    child: IconButton(
-                      tooltip: 'Redo',
-                      focusNode: _redoFocus,
-                      onPressed: _redoStack.isNotEmpty ? _redo : null,
-                      icon: const Icon(Icons.redo),
-                      iconSize: 22,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
+                    SizedBox(
+                      width: 34,
+                      height: 34,
+                      child: IconButton(
+                        tooltip: 'Redo',
+                        focusNode: _redoFocus,
+                        onPressed: _redoStack.isNotEmpty ? _redo : null,
+                        icon: const Icon(Icons.redo),
+                        iconSize: 22,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-              );
-            },
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 10),
-            child: OutlinedButton(
-              onPressed: () async {
-                final newMode = !isTRMode;
-
-                setState(() {
-                  if (newMode) {
-                    _convertAmountsForTRMode();
-                  } else {
-                    _convertAmountsForFRSRMode();
-                  }
-                  isTRMode = newMode;
-                });
-                _resetHistory();
-                await _saveMode(newMode);
-                _scheduleWorkingSave();
+                    const SizedBox(width: 6),
+                  ],
+                );
               },
-              style: OutlinedButton.styleFrom(
-                foregroundColor: _primaryColor,
-                backgroundColor: const Color(0xFFF1F6FD),
-                side: const BorderSide(color: Color(0xFFD5E4F8)),
-                minimumSize: const Size(0, 30), // was default 40+
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                visualDensity: VisualDensity.compact,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: OutlinedButton(
+                onPressed: () async {
+                  final newMode = !isTRMode;
+
+                  setState(() {
+                    if (newMode) {
+                      _convertAmountsForTRMode();
+                    } else {
+                      _convertAmountsForFRSRMode();
+                    }
+                    isTRMode = newMode;
+                  });
+                  _resetHistory();
+                  await _saveMode(newMode);
+                  _scheduleWorkingSave();
+                },
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _primaryColor,
+                  backgroundColor: const Color(0xFFF1F6FD),
+                  side: const BorderSide(color: Color(0xFFD5E4F8)),
+                  minimumSize: const Size(0, 30), // was default 40+
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.compact,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                 ),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(
+                  isTRMode ? 'TR' : 'FR, SR',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
-              child: Text(
-                isTRMode ? 'TR' : 'FR, SR',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
             ),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Center(
-                    child: Text(
-                      'Num(${numControllers.where((c) => c.text.trim().isNotEmpty).length})',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1,
-                        color: Color(0xFF687282),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 3),
-
-                if (!isTRMode) ...[
-                  Expanded(
-                    child: Center(
-                      child: Text(
-                        'FR',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1,
-                          color: Color(0xFF687282),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 3),
-                ],
-
-                Expanded(
-                  child: Center(
-                    child: Text(
-                      isTRMode ? 'TR' : 'SR',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1,
-                        color: Color(0xFF687282),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          Expanded(
-            child: ListView.builder(
-              controller: _listScroll,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: sortedIndexes.length,
-              itemBuilder: (context, index) => buildRow(sortedIndexes[index]),
-            ),
-          ),
-
-          ValueListenableBuilder<int>(
-            valueListenable: amountRevision,
-            builder: (context, _, child) {
-              return Container(
-                key: _bottomBarKey,
-                padding: const EdgeInsets.only(
-                  left: 8,
-                  right: 0,
-                  top: 2,
-                  bottom: 2,
-                ),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  border: Border(top: BorderSide(color: Color(0xFFE0E3E8))),
-                ),
-                child: SizedBox(
-                  height: 40,
-                  child: Row(
-                    children: [
-                      // Gallery
-                      Expanded(
-                        child: IconButton(
-                          tooltip: 'Tokens',
-                          onPressed: _openSavedReceipts,
-                          icon: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              const Icon(Icons.photo_library_outlined),
-                              if (_todayReceiptCount > 0)
-                                Positioned(
-                                  right: -9,
-                                  top: -7,
-                                  child: Container(
-                                    padding: const EdgeInsets.all(3),
-                                    constraints: const BoxConstraints(
-                                      minWidth: 17,
-                                      minHeight: 17,
-                                    ),
-                                    decoration: const BoxDecoration(
-                                      color: Colors.red,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Text(
-                                      '$_todayReceiptCount',
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          iconSize: 25,
-                          padding: EdgeInsets.zero,
-                        ),
-                      ),
-
-                      // Clear All
-                      Expanded(
-                        child: IconButton(
-                          tooltip: 'Clear all',
-                          onPressed: _confirmClearAll,
-                          icon: const Icon(
-                            Icons.delete_outline,
-                            color: Colors.red,
-                          ),
-                          iconSize: 25,
-                          padding: EdgeInsets.zero,
-                        ),
-                      ),
-
-                      // Paste
-                      Expanded(
-                        child: IconButton(
-                          tooltip: 'Paste token rows',
-                          onPressed: pasteTokenData,
-                          icon: const Icon(Icons.content_paste),
-                          iconSize: 25,
-                          padding: EdgeInsets.zero,
-                        ),
-                      ),
-
-                      // Total
-                      Expanded(
-                        child: Center(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Text(
-                                  'Total',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.blueGrey,
-                                    height: 1,
-                                  ),
-                                ),
-                                Text(
-                                  '₹ ${getTotalAmount()}',
-                                  style: const TextStyle(
-                                    fontSize: 19,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color.fromARGB(221, 1, 0, 87),
-                                    height: 1.1,
-                                  ),
-                                ),
-                              ],
+          ],
+        ),
+        body: SafeArea(
+          top: false,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 600),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Center(
+                            child: Text(
+                              'Num(${numControllers.where((c) => c.text.trim().isNotEmpty).length})',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1,
+                                color: Color(0xFF687282),
+                              ),
                             ),
                           ),
                         ),
-                      ),
+                        const SizedBox(width: 3),
 
-                      // Next
-                      Padding(
-                        padding: const EdgeInsets.only(left: 6),
-                        child: SizedBox(
-                          width:
-                              84, // change this number to make it wider or shorter
-                          height: 40,
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.blue,
-                              foregroundColor: Colors.white,
-                              disabledBackgroundColor: Colors.grey,
-                              disabledForegroundColor: Colors.white,
-                              elevation: 1,
-                              padding: EdgeInsets.zero,
-                              shape: const RoundedRectangleBorder(
-                                borderRadius: BorderRadius.horizontal(
-                                  left: Radius.circular(12),
+                        if (!isTRMode) ...[
+                          Expanded(
+                            child: Center(
+                              child: Text(
+                                'FR',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 1,
+                                  color: Color(0xFF687282),
                                 ),
                               ),
                             ),
-                            onPressed: canProceed() ? _saveToken : null,
-                            child:
-                                _saving
-                                    ? const SizedBox(
-                                      width: 20,
-                                      height: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Colors.white,
-                                      ),
-                                    )
-                                    : const Row(
+                          ),
+                          const SizedBox(width: 3),
+                        ],
+
+                        Expanded(
+                          child: Center(
+                            child: Text(
+                              isTRMode ? 'TR' : 'SR',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1,
+                                color: Color(0xFF687282),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  Expanded(
+                    child: ListView.builder(
+                      controller: _listScroll,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      itemCount: sortedIndexes.length,
+                      itemBuilder:
+                          (context, index) => buildRow(sortedIndexes[index]),
+                    ),
+                  ),
+
+                  ValueListenableBuilder<int>(
+                    valueListenable: amountRevision,
+                    builder: (context, _, child) {
+                      return Container(
+                        key: _bottomBarKey,
+                        padding: const EdgeInsets.only(
+                          left: 8,
+                          right: 0,
+                          top: 2,
+                          bottom: 2,
+                        ),
+                        decoration: const BoxDecoration(
+                          color: Colors.white,
+                          border: Border(
+                            top: BorderSide(color: Color(0xFFE0E3E8)),
+                          ),
+                        ),
+                        child: SizedBox(
+                          height: 40,
+                          child: Row(
+                            children: [
+                              // Gallery
+                              Expanded(
+                                child: IconButton(
+                                  tooltip: 'Tokens',
+                                  onPressed: _openSavedReceipts,
+                                  icon: Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      const Icon(Icons.photo_library_outlined),
+                                      if (_todayReceiptCount > 0)
+                                        Positioned(
+                                          right: -9,
+                                          top: -7,
+                                          child: Container(
+                                            padding: const EdgeInsets.all(3),
+                                            constraints: const BoxConstraints(
+                                              minWidth: 17,
+                                              minHeight: 17,
+                                            ),
+                                            decoration: const BoxDecoration(
+                                              color: Colors.red,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: Text(
+                                              '$_todayReceiptCount',
+                                              textAlign: TextAlign.center,
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  iconSize: 25,
+                                  padding: EdgeInsets.zero,
+                                ),
+                              ),
+
+                              // Clear All
+                              Expanded(
+                                child: IconButton(
+                                  tooltip: 'Clear all',
+                                  onPressed: _confirmClearAll,
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    color: Colors.red,
+                                  ),
+                                  iconSize: 25,
+                                  padding: EdgeInsets.zero,
+                                ),
+                              ),
+
+                              // Paste
+                              Expanded(
+                                child: IconButton(
+                                  tooltip: 'Paste token rows',
+                                  onPressed: pasteTokenData,
+                                  icon: const Icon(Icons.content_paste),
+                                  iconSize: 25,
+                                  padding: EdgeInsets.zero,
+                                ),
+                              ),
+
+                              // Total
+                              Expanded(
+                                child: Center(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Column(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Icon(Icons.save_alt, size: 20),
-                                        SizedBox(width: 4),
-                                        Text(
-                                          'Save',
+                                        const Text(
+                                          'Total',
                                           style: TextStyle(
-                                            fontSize: 14,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.blueGrey,
+                                            height: 1,
+                                          ),
+                                        ),
+                                        Text(
+                                          '₹ ${getTotalAmount()}',
+                                          style: const TextStyle(
+                                            fontSize: 19,
                                             fontWeight: FontWeight.bold,
+                                            color: Color.fromARGB(
+                                              221,
+                                              1,
+                                              0,
+                                              87,
+                                            ),
+                                            height: 1.1,
                                           ),
                                         ),
                                       ],
                                     ),
+                                  ),
+                                ),
+                              ),
+
+                              // Next
+                              Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: SizedBox(
+                                  width:
+                                      84, // change this number to make it wider or shorter
+                                  height: 40,
+                                  child: ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: Colors.blue,
+                                      foregroundColor: Colors.white,
+                                      disabledBackgroundColor: Colors.grey,
+                                      disabledForegroundColor: Colors.white,
+                                      elevation: 1,
+                                      padding: EdgeInsets.zero,
+                                      shape: const RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.horizontal(
+                                          left: Radius.circular(12),
+                                        ),
+                                      ),
+                                    ),
+                                    onPressed: canProceed() ? _saveToken : null,
+                                    child:
+                                        _saving
+                                            ? const SizedBox(
+                                              width: 20,
+                                              height: 20,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: Colors.white,
+                                              ),
+                                            )
+                                            : const Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(Icons.save_alt, size: 20),
+                                                SizedBox(width: 4),
+                                                Text(
+                                                  'Save',
+                                                  style: TextStyle(
+                                                    fontSize: 14,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                    ],
+                      );
+                    },
                   ),
-                ),
-              );
-            },
-          ),
 
-          // ===== In-app keyboard with Android Back handling =====
-          ListenableBuilder(
-            listenable: Listenable.merge([_customKbVisible, _kbAmountMode]),
-            builder: (context, _) {
-              final keyboardVisible = _customKbVisible.value;
+                  // ===== In-app keyboard with Android Back handling =====
+                  ListenableBuilder(
+                    listenable: Listenable.merge([
+                      _customKbVisible,
+                      _kbAmountMode,
+                    ]),
+                    builder: (context, _) {
+                      final keyboardVisible = _customKbVisible.value;
 
-              return PopScope(
-                canPop: !keyboardVisible,
-                onPopInvokedWithResult: (didPop, result) {
-                  if (!didPop && keyboardVisible) {
-                    _customKbVisible.value = false;
-                    FocusManager.instance.primaryFocus?.unfocus();
-                  }
-                },
-                child:
-                    keyboardVisible
-                        ? AppKeyboard(
-                          keyHeight: (MediaQuery.sizeOf(context).height * 0.055)
-                              .clamp(36.0, 44.0),
-                          primaryColor: _primaryColor,
-                          amountMode: _kbAmountMode.value,
-                          onKey: _onKeyboardKey,
-                          onBackspace: _onKeyboardBackspace,
-                          onSpace: _onKeyboardSpace,
-                          onEnter: _onKeyboardEnter,
-                        )
-                        : const SizedBox.shrink(),
-              );
-            },
-          ),
-        ],
-      ),
-    );
+                      return PopScope(
+                        canPop: !keyboardVisible,
+                        onPopInvokedWithResult: (didPop, result) {
+                          if (!didPop && keyboardVisible) {
+                            _customKbVisible.value = false;
+                            FocusManager.instance.primaryFocus?.unfocus();
+                          }
+                        },
+                        child:
+                            keyboardVisible
+                                ? AppKeyboard(
+                                  keyHeight: keyHeight,
+                                  primaryColor: _primaryColor,
+                                  amountMode: _kbAmountMode.value,
+                                  onKey: _onKeyboardKey,
+                                  onBackspace: _onKeyboardBackspace,
+                                  onSpace: _onKeyboardSpace,
+                                  onEnter: _onKeyboardEnter,
+                                )
+                                : const SizedBox.shrink(),
+                      );
+                    },
+                  ),
+                ],
+              ), // Column
+            ), // ConstrainedBox
+          ), // Align
+        ), // SafeArea
+      ), // Scaffold
+    ); // MediaQuery
   }
 }
 

@@ -859,7 +859,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                     _card(
                       icon: Icons.format_list_numbered,
-                      title: 'Image no. reset',
+                      title: 'Receipt no. reset',
                       children: [
                         Padding(
                           padding: const EdgeInsets.all(16),

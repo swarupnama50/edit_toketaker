@@ -92,12 +92,17 @@ class AppKeyboard extends StatelessWidget {
                       size: 22 * _scale,
                       color: textColor ?? Colors.black87,
                     )
-                    : Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: fontSize * _scale,
-                        fontWeight: FontWeight.w600,
-                        color: textColor ?? Colors.black87,
+                    : FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        textScaler: TextScaler.noScaling,
+                        style: TextStyle(
+                          fontSize: fontSize * _scale,
+                          fontWeight: FontWeight.w600,
+                          color: textColor ?? Colors.black87,
+                        ),
                       ),
                     ),
           ),
@@ -127,13 +132,13 @@ class AppKeyboard extends StatelessWidget {
       _key(k, () => onKey(k), fontSize: 21, flex: 3, popup: true);
 
   // Side letters
-  Widget _letter(String k) => _key(
+  Widget _letter(String k, {int flex = 2}) => _key(
     k,
     () => onKey(k),
     color: _letterColor,
     textColor: primaryColor,
     fontSize: 15,
-    flex: 2,
+    flex: flex,
     popup: true,
   );
 
@@ -204,12 +209,14 @@ class AppKeyboard extends StatelessWidget {
                       ),
                       Row(
                         children: [
-                          amountMode ? _spacer() : _letter('E'),
+                          amountMode
+                              ? const Expanded(flex: 4, child: SizedBox())
+                              : _letter('E', flex: 4),
                           _key(
                             '0',
                             () => onKey('0'),
                             fontSize: 21,
-                            flex: 6, // same width as 7 + 8
+                            flex: 9,
                             popup: true,
                           ),
                           _key(
@@ -218,7 +225,7 @@ class AppKeyboard extends StatelessWidget {
                             color: const Color.fromARGB(255, 187, 161, 211),
                             textColor: Colors.black,
                             fontSize: 15,
-                            flex: 3, // same width as 9
+                            flex: 9,
                           ),
                         ],
                       ),
@@ -298,6 +305,7 @@ class _KeyPopupState extends State<_KeyPopup> {
                 child: Center(
                   child: Text(
                     widget.label,
+                    textScaler: TextScaler.noScaling,
                     style: TextStyle(
                       fontSize: widget.label.length > 1 ? 24 : 30,
                       fontWeight: FontWeight.w600,
