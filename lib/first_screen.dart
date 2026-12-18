@@ -15,6 +15,7 @@ import 'package:token_taker/top_snack.dart';
 import 'package:token_taker/settings_screen.dart';
 import 'package:token_taker/pastetokendata.dart';
 import 'package:token_taker/draft.dart';
+import 'package:flutter_tts/flutter_tts.dart';
 
 class FirstScreen extends StatefulWidget {
   const FirstScreen({super.key});
@@ -250,6 +251,41 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     return srControllers[i];
   }
 
+  // ===== Talkback for the app keyboard =====
+  final FlutterTts _tts = FlutterTts();
+
+  Future<void> _initTts() async {
+    await _tts.setLanguage('en-US');
+    await _tts.setSpeechRate(0.5);
+    await _tts.setVolume(1.0);
+  }
+
+  static const Map<String, String> _spoken = {
+    '0': 'zero',
+    '1': 'one',
+    '2': 'two',
+    '3': 'three',
+    '4': 'four',
+    '5': 'five',
+    '6': 'six',
+    '7': 'seven',
+    '8': 'eight',
+    '9': 'nine',
+    'V': 'value',
+    'H': 'House',
+    'E': 'Ending',
+    'AP': 'All pair',
+    'HP': 'Half Pair',
+    'I': 'i',
+  };
+
+  Future<void> _speakKey(String key) async {
+    final text = _spoken[key.toUpperCase()];
+    if (text == null) return;
+    await _tts.stop();
+    await _tts.speak(text);
+  }
+
   void _onKeyboardKey(String key) {
     final f = _focusedField();
     if (f == null) return;
@@ -257,7 +293,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     final c = _controllerFor(f.type, f.index);
     // V in an empty Num box fixes the row above (45 -> 45V).
     if (f.type == 'num' && key == 'V' && c.text.isEmpty) {
-      _applyVToRowAbove(f.index);
+      if (_applyVToRowAbove(f.index)) _speakKey(key);
       return;
     }
 
@@ -269,6 +305,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         text: next,
         selection: TextSelection.collapsed(offset: next.length),
       );
+      _speakKey(key);
       _onNumChanged(f.index, next);
     } else {
       final next = AmountKeyboardRules.applyKey(c.text, key);
@@ -278,6 +315,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         text: next,
         selection: TextSelection.collapsed(offset: next.length),
       );
+      _speakKey(key);
       _onAmountChanged(f.index, next, f.type == 'fr');
     }
   }
@@ -1200,7 +1238,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     super.initState();
 
     WidgetsBinding.instance.addObserver(this);
-
+    _initTts();
     addNewRow();
     _loadMode();
     _refreshDrafts();
@@ -2557,8 +2595,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
     nameController.dispose();
     amountRevision.dispose();
-    _customKbVisible.dispose(); // NEW
+    _customKbVisible.dispose();
 
+    _tts.stop();
     super.dispose();
   }
 

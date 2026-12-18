@@ -21,6 +21,10 @@
         <intent>
             <action android:name="android.speech.RecognitionService"/>
         </intent>
+        <!-- Text to speech (talkback) -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE"/>
+        </intent>
 
         <!-- WhatsApp and WhatsApp Business (for sharing) -->
         <package android:name="com.whatsapp"/>

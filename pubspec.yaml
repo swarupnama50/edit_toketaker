@@ -22,6 +22,7 @@ dependencies:
   esc_pos_utils_plus: ^2.0.4
   flutter_blue_plus: ^2.3.16
   open_filex: ^5.0.0
+  flutter_tts: ^4.2.5
 
 dev_dependencies:
   flutter_test:
