@@ -1349,10 +1349,11 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   FocusNode? _reviewNode;
 
   // Space on an empty Num box:
-  // first empty FR above -> first empty SR above -> top FR (TR in TR mode).
+  // nearest empty FR above -> nearest empty SR above -> top FR (TR in TR mode).
   void _focusPreviousAvailableAmount(int rowIndex) {
+    // Filled rows above, ordered from the closest one upward.
     final rows = [
-      for (int i = 0; i < rowIndex; i++)
+      for (int i = rowIndex - 1; i >= 0; i--)
         if (isFirstFilled(i)) i,
     ];
     if (rows.isEmpty) return;
@@ -1373,10 +1374,12 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       }
     }
 
-    // Everything is filled: start at the top.
+    // Everything is filled: start at the top (the last item, since the list
+    // runs from the closest row upward).
     final nodes = isTRMode ? srFocusNodes : frFocusNodes;
-    _reviewNode = nodes[rows.first];
-    _focusRowField(nodes[rows.first], rows.first);
+    final top = rows.last;
+    _reviewNode = nodes[top];
+    _focusRowField(nodes[top], top);
   }
 
   // Rows far off screen aren't built yet, so scroll to them first.
@@ -2153,7 +2156,14 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   }
 
   bool isNumEnabled(int index) {
-    return true;
+    if (index == 0) return true;
+
+    // Keep boxes that already have text editable (e.g. after editing a row
+    // above), so existing data never gets locked.
+    if (numControllers[index].text.trim().isNotEmpty) return true;
+
+    // An empty box opens only after the box above has a complete number.
+    return isFirstFilled(index - 1);
   }
 
   void validateController(TextEditingController controller) {
