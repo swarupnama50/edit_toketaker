@@ -34,6 +34,12 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   static const Color _pageColor = Color(0xFFF5F6F8);
   static const Color _primaryColor = Color(0xFF2878D0);
   static const Color _borderColor = Color(0xFFD5D9E0);
+  static const TextStyle _headerStyle = TextStyle(
+    fontSize: 12, // same size as before
+    fontWeight: FontWeight.w800, // was w700
+    letterSpacing: 1,
+    color: Color(0xFF1B4F8F), // navy blue
+  );
 
   // ===== In-app keyboard (NEW) =====
 
@@ -1351,9 +1357,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   // Space on an empty Num box:
   // nearest empty FR above -> nearest empty SR above -> top FR (TR in TR mode).
   void _focusPreviousAvailableAmount(int rowIndex) {
-    // Filled rows above, ordered from the closest one upward.
+    // Filled rows above, ordered from the TOP down.
     final rows = [
-      for (int i = rowIndex - 1; i >= 0; i--)
+      for (int i = 0; i < rowIndex; i++)
         if (isFirstFilled(i)) i,
     ];
     if (rows.isEmpty) return;
@@ -1374,10 +1380,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       }
     }
 
-    // Everything is filled: start at the top (the last item, since the list
-    // runs from the closest row upward).
+    // Everything is filled: start at the top row (first item now).
     final nodes = isTRMode ? srFocusNodes : frFocusNodes;
-    final top = rows.last;
+    final top = rows.first; // was rows.last
     _reviewNode = nodes[top];
     _focusRowField(nodes[top], top);
   }
@@ -1419,10 +1424,19 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     final columnNodes = currentField == 'fr' ? frFocusNodes : srFocusNodes;
 
     if (columnNodes[rowIndex] == _reviewNode) {
+      // FR -> SR of the same row.
+      if (!isTRMode && currentField == 'fr') {
+        _reviewNode = srFocusNodes[rowIndex];
+        _focusRowField(srFocusNodes[rowIndex], rowIndex);
+        return;
+      }
+
+      // SR (or TR) -> FR (or TR) of the next filled row.
+      final nextNodes = isTRMode ? srFocusNodes : frFocusNodes;
       for (int i = rowIndex + 1; i < numControllers.length; i++) {
         if (isFirstFilled(i)) {
-          _reviewNode = columnNodes[i];
-          _focusRowField(columnNodes[i], i);
+          _reviewNode = nextNodes[i];
+          _focusRowField(nextNodes[i], i);
           return;
         }
       }
@@ -1630,8 +1644,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
           textInputAction: textInputAction,
           textAlign: textAlign,
           style: TextStyle(
-            fontSize: isNumber ? 21 : 20,
-            fontWeight: isNumber ? FontWeight.w600 : FontWeight.w600,
+            fontSize: isNumber ? 23 : 22, // was 21 / 20
+            height: 1.0, // tight line height keeps the box size the same
+            fontWeight: FontWeight.w600,
             color:
                 !enabled
                     ? Colors.grey.shade400
@@ -1654,7 +1669,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
             isDense: true,
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 5,
-              vertical: 3,
+              vertical: 4,
             ),
             prefixStyle: const TextStyle(
               fontSize: 19,
@@ -2689,37 +2704,25 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
               constraints: const BoxConstraints(maxWidth: 600),
               child: Column(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+                  Container(
+                    color: const Color(0xFFE6F0FB),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
                     child: Row(
                       children: [
                         Expanded(
                           child: Center(
                             child: Text(
                               'Num(${numControllers.where((c) => c.text.trim().isNotEmpty).length})',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1,
-                                color: Color(0xFF687282),
-                              ),
+                              style: _headerStyle,
                             ),
                           ),
                         ),
                         const SizedBox(width: 3),
 
                         if (!isTRMode) ...[
-                          Expanded(
+                          const Expanded(
                             child: Center(
-                              child: Text(
-                                'FR',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 1,
-                                  color: Color(0xFF687282),
-                                ),
-                              ),
+                              child: Text('FR', style: _headerStyle),
                             ),
                           ),
                           const SizedBox(width: 3),
@@ -2729,12 +2732,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                           child: Center(
                             child: Text(
                               isTRMode ? 'TR' : 'SR',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1,
-                                color: Color(0xFF687282),
-                              ),
+                              style: _headerStyle,
                             ),
                           ),
                         ),
