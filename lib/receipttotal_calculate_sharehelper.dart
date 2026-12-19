@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:token_taker/saved_tokens.dart';
+import 'package:token_taker/device_images.dart';
 
 class ReceiptTotals {
   static const String _key = 'receipt_totals';
@@ -95,23 +96,26 @@ class ReceiptNumbers {
   }
 }
 
-/// Position of a receipt among the saved (not trashed) receipts of its day
-/// and type. Trash/restore changes this. The number printed on the image
-/// does not.
 class ReceiptPosition {
-static String labelFor(
-  File file,
-  List<File> saved,
-  Map<String, ReceiptNumber> numbers, {
-  bool numberOnly = false,
-}) {
-    final tr = numbers[ReceiptTotals.nameOf(file)]?.tr ?? false;
+  static String labelFor(
+    File file,
+    List<File> saved,
+    Map<String, ReceiptNumber> numbers, {
+    bool numberOnly = false,
+  }) {
+    final isDev = DeviceImages.isDevice(file);
+    final tr =
+        isDev ? false : (numbers[ReceiptTotals.nameOf(file)]?.tr ?? false);
     final d = file.lastModifiedSync();
 
+    // App receipts and device photos are counted together (TR separately).
     final group =
         saved.where((f) {
             final m = f.lastModifiedSync();
-            final fTr = numbers[ReceiptTotals.nameOf(f)]?.tr ?? false;
+            final fTr =
+                DeviceImages.isDevice(f)
+                    ? false
+                    : (numbers[ReceiptTotals.nameOf(f)]?.tr ?? false);
             return m.year == d.year &&
                 m.month == d.month &&
                 m.day == d.day &&
@@ -123,7 +127,9 @@ static String labelFor(
 
     final i = group.indexWhere((f) => f.path == file.path);
     final n = i < 0 ? 1 : i + 1;
-    if (numberOnly) return '$n';
+
+    if (numberOnly) return '$n'; // share caption: number only, no D
+    if (isDev) return 'D$n';
     return tr ? 'TR $n' : '$n';
   }
 }
@@ -132,15 +138,17 @@ static String labelFor(
 class ReceiptCaption {
   static Future<List<String>> forFiles(List<File> files) async {
     final numbers = await ReceiptNumbers.loadAll();
-    final saved = await ReceiptStorage.listJpgs(
-      await ReceiptStorage.receiptsDir(),
-    );
+    final saved = [
+      ...await ReceiptStorage.listJpgs(await ReceiptStorage.receiptsDir()),
+      ...await DeviceImages.cached(),
+    ];
     return [
       for (final file in files)
         ReceiptPosition.labelFor(file, saved, numbers, numberOnly: true),
     ];
   }
 }
+
 class ShareHelper {
   static const MethodChannel _channel = MethodChannel('token_taker/whatsapp');
   static const String modeKey = 'share_mode';

@@ -23,6 +23,10 @@ dependencies:
   flutter_blue_plus: ^2.3.16
   open_filex: ^5.0.0
   flutter_tts: ^4.2.5
+  photo_manager: ^3.12.0
+  encrypt: ^5.0.3
+  flutter_secure_storage: ^11.2.0
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:

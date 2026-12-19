@@ -193,6 +193,8 @@ class ThermalPrinterService {
 
   static Future<Uint8List> _prepareImage(File file, int shift) async {
     final bytes = await file.readAsBytes();
+    final isDevice = file.path.contains('device_images');
+    final dx = isDevice ? 0 : shift;
 
     return Isolate.run(() {
       final decoded = img.decodeImage(bytes);
@@ -200,8 +202,8 @@ class ThermalPrinterService {
 
       // Cut blank margin from the sides, then scale to full paper width.
       // This zooms everything in, so the text prints bigger.
-      final cropL = (decoded.width * 0.07).round();
-      final cropR = (decoded.width * 0.08).round();
+      final cropL = isDevice ? 0 : (decoded.width * 0.07).round();
+      final cropR = isDevice ? 0 : (decoded.width * 0.08).round();
       final cropped = img.copyCrop(
         decoded,
         x: cropL,
@@ -222,7 +224,7 @@ class ThermalPrinterService {
       // left or right on it. Only blank margin is cut off.
       final canvas = img.Image(width: 384, height: resized.height);
       img.fill(canvas, color: img.ColorRgb8(255, 255, 255));
-      img.compositeImage(canvas, resized, dstX: shift);
+      img.compositeImage(canvas, resized, dstX: dx);
 
       for (final p in canvas) {
         final v = p.r >= _blackThreshold ? 255 : 0;

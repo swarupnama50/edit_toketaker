@@ -7,6 +7,8 @@ import 'package:token_taker/top_snack.dart';
 import 'package:flutter/services.dart';
 import 'package:token_taker/receipt_viewer_screen.dart';
 import 'package:token_taker/receipttotal_calculate_sharehelper.dart';
+import 'package:token_taker/device_images.dart';
+import 'package:token_taker/vault.dart';
 
 /// Smooth fade when opening the viewer.
 Route<T> _fadeRoute<T>(Widget page) {
@@ -96,6 +98,11 @@ class ReceiptStorage {
   }
 
   static Future<void> moveToTrash(File file) async {
+    if (DeviceImages.isDevice(file)) {
+      await DeviceImages.hide(file);
+      return;
+    }
+
     final marker = File(
       '${file.parent.path}/${ReceiptTotals.nameOf(file)}.restored',
     );
@@ -115,7 +122,7 @@ class ReceiptStorage {
     final marker = File(
       '${target.path}/${ReceiptTotals.nameOf(file)}.restored',
     );
-      await marker.writeAsString('restored', flush: true);
+    await marker.writeAsString('restored', flush: true);
   }
 
   static Future<void> deleteForever(File file) async {
@@ -236,6 +243,11 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
       final da = _dateOnly(ma);
       final db = _dateOnly(mb);
       if (da != db) return db.compareTo(da);
+
+      // Device images go after the app's receipts of that day.
+      final xa = DeviceImages.isDevice(a);
+      final xb = DeviceImages.isDevice(b);
+      if (xa != xb) return xa ? 1 : -1;
 
       // Inside a day: TR first, then FR/SR.
       final ta = _isTR(a);
@@ -358,14 +370,19 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     final files = await ReceiptStorage.listJpgs(
       await ReceiptStorage.receiptsDir(),
     );
-    final numbers = await ReceiptNumbers.loadAll(); // NEW
-    final totals = await ReceiptTotals.loadAll(); // NEW
+    final trash = await ReceiptStorage.listJpgs(
+      await ReceiptStorage.trashDir(),
+    );
+    final device = await DeviceImages.sync(appFiles: [...files, ...trash]);
+    final numbers = await ReceiptNumbers.loadAll();
+    final totals = await ReceiptTotals.loadAll();
     if (mounted) {
       setState(() {
-        _numbers = numbers; // NEW
-        _totals = totals; // NEW
-        _sort(files);
-        _receipts = files;
+        _numbers = numbers;
+        _totals = totals;
+        final all = [...files, ...device];
+        _sort(all);
+        _receipts = all;
       });
     }
   }
@@ -639,7 +656,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
                       child: Text(
-                        '$missing older ${missing == 1 ? 'receipt has' : 'receipts have'} '
+                        '$missing ${missing == 1 ? 'receipt has' : 'receipts have'} '
                         'no saved amount and ${missing == 1 ? 'was' : 'were'} not counted.',
                         style: const TextStyle(fontSize: 12, color: Colors.red),
                       ),
@@ -732,6 +749,74 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     if (_current.any((f) => f.path == lastPath)) {
       _flash([lastPath], scroll: lastPath != file.path);
     }
+  }
+
+  Future<void> _encryptSelected() async {
+    final files = _selectedFiles;
+    if (files.isEmpty) return;
+
+    final hasPattern = await Vault.hasPattern();
+    if (!mounted) return;
+    if (!hasPattern) {
+      final created = await Vault.setup(context);
+      if (!created || !mounted) return;
+    }
+
+    final ok = await _confirm(
+      title: 'Encrypt?',
+      message:
+          'Encrypt ${_countText(files.length)}? They will be hidden from '
+          'Tokens and removed from your phone gallery. Open them with your '
+          'pattern using the lock button.',
+      action: 'Encrypt',
+      danger: false,
+    );
+    if (!ok || !mounted) return;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder:
+          (_) => const PopScope(
+            canPop: false,
+            child: Center(child: CircularProgressIndicator()),
+          ),
+    );
+
+    ({int done, int failed}) r;
+    try {
+      r = await Vault.encryptFiles(files);
+    } finally {
+      if (mounted) Navigator.pop(context);
+    }
+    if (!mounted) return;
+
+    setState(() => _selectedPaths.clear());
+    await _reloadSaved();
+    await _loadTrash();
+
+    _showSnack(
+      r.failed == 0
+          ? '${_countText(r.done)} encrypted.'
+          : '${r.done} encrypted. ${r.failed} failed.',
+    );
+  }
+
+  Future<void> _openVault() async {
+    final ok = await Vault.unlock(context);
+    if (!ok || !mounted) return;
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        settings: const RouteSettings(name: 'vault'),
+        builder: (_) => const VaultScreen(),
+      ),
+    );
+
+    if (!mounted) return;
+    await _reloadSaved();
+    await _loadTrash();
   }
 
   Future<void> _shareFiles(List<File> files) async {
@@ -963,35 +1048,36 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
                         ),
                       ),
 
-                      // Total amount (top-right)
-                      Positioned(
-                        top: 2,
-                        right: 2,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _badgeColor,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Builder(
-                            builder: (_) {
-                              final amount =
-                                  _totals[ReceiptTotals.nameOf(file)];
-                              return Text(
-                                amount == null ? '₹ –' : '₹ $amount',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              );
-                            },
+                      // Total amount (top-right), not for device images
+                      if (!DeviceImages.isDevice(file))
+                        Positioned(
+                          top: 2,
+                          right: 2,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _badgeColor,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Builder(
+                              builder: (_) {
+                                final amount =
+                                    _totals[ReceiptTotals.nameOf(file)];
+                                return Text(
+                                  amount == null ? '₹ –' : '₹ $amount',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                );
+                              },
+                            ),
                           ),
                         ),
-                      ),
 
                       // Time (bottom)
                       Positioned(
@@ -1256,7 +1342,13 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
           leading: leading,
           title: title,
           actions: [
-            if (_isSelecting)
+            if (_isSelecting) ...[
+              if (!_inTrash)
+                IconButton(
+                  tooltip: 'Encrypt',
+                  icon: const Icon(Icons.lock_outline),
+                  onPressed: _encryptSelected,
+                ),
               IconButton(
                 tooltip:
                     _isEverythingSelected
@@ -1266,13 +1358,20 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
                   _isEverythingSelected ? Icons.deselect : Icons.select_all,
                 ),
                 onPressed: _toggleSelectEverything,
-              )
-            else if (_inTrash && _trash.isNotEmpty)
-              TextButton.icon(
-                onPressed: _deleteAllForever,
-                icon: const Icon(Icons.delete_forever, size: 20),
-                label: const Text('Delete all'),
-                style: TextButton.styleFrom(foregroundColor: Colors.white),
+              ),
+            ] else if (_inTrash) ...[
+              if (_trash.isNotEmpty)
+                TextButton.icon(
+                  onPressed: _deleteAllForever,
+                  icon: const Icon(Icons.delete_forever, size: 20),
+                  label: const Text('Delete all'),
+                  style: TextButton.styleFrom(foregroundColor: Colors.white),
+                ),
+            ] else
+              IconButton(
+                tooltip: 'Encrypted images',
+                icon: const Icon(Icons.lock),
+                onPressed: _openVault,
               ),
           ],
         ),

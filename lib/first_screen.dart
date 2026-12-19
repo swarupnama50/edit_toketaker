@@ -260,30 +260,61 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     await _tts.setVolume(1.0);
   }
 
-  static const Map<String, String> _spoken = {
-    '0': 'zero',
-    '1': 'one',
-    '2': 'two',
-    '3': 'three',
-    '4': 'four',
-    '5': 'five',
-    '6': 'six',
-    '7': 'seven',
-    '8': 'eight',
-    '9': 'nine',
-    'V': 'value',
-    'H': 'House',
-    'E': 'Ending',
-    'AP': 'All pair',
-    'HP': 'Half Pair',
-    'I': 'i',
-  };
-
-  Future<void> _speakKey(String key) async {
-    final text = _spoken[key.toUpperCase()];
-    if (text == null) return;
+  // Speak text (stops anything still being spoken first).
+  Future<void> _say(String text) async {
     await _tts.stop();
     await _tts.speak(text);
+  }
+
+  // Num box: talk only after a complete number.
+  //   25   -> "twenty five"      (single digits are silent)
+  //   25V  -> "value"
+  //   2H   -> "2 House"
+  //   2E   -> "2 Ending"
+  //   AP   -> "All pair"
+  //   HP   -> "Half Pair"
+  void _speakNum(String value) {
+    final v = value.trim().toUpperCase();
+
+    if (v == 'AP') {
+      _say('All pair');
+    } else if (v == 'HP') {
+      _say('Half Pair');
+    } else if (RegExp(r'^\d{2}V$').hasMatch(v)) {
+      _say('value');
+    } else if (RegExp(r'^\dH$').hasMatch(v)) {
+      _say('${v[0]} House');
+    } else if (RegExp(r'^\dE$').hasMatch(v)) {
+      _say('${v[0]} Ending');
+    } else if (RegExp(r'^\d{2}$').hasMatch(v)) {
+      final n = int.parse(v);
+      // "05" -> "zero five", otherwise "25" -> "twenty five"
+      _say(v.startsWith('0') ? 'zero ${v[1]}' : '$n');
+    }
+    // A single digit (1, 2, 7 ...) is not spoken.
+  }
+
+  // Amount boxes:
+  //   1 digit  -> only 5 is spoken (1, 2, 7 ... are silent)
+  //   2+ digits -> the full amount so far (10, 11, 15, 20, 28, 100 ...)
+  void _speakAmount(String value) {
+    final v = value.trim().toUpperCase();
+    if (v.isEmpty) return;
+
+    if (v.endsWith('I')) {
+      _say('i');
+      return;
+    }
+
+    final n = int.tryParse(v);
+    if (n == null) return;
+
+    if (v.length == 1) {
+      if (v == '5') _say('5');
+      return;
+    }
+
+    _say('$n');
   }
 
   void _onKeyboardKey(String key) {
@@ -291,9 +322,10 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     if (f == null) return;
 
     final c = _controllerFor(f.type, f.index);
+
     // V in an empty Num box fixes the row above (45 -> 45V).
     if (f.type == 'num' && key == 'V' && c.text.isEmpty) {
-      if (_applyVToRowAbove(f.index)) _speakKey(key);
+      if (_applyVToRowAbove(f.index)) _say('value');
       return;
     }
 
@@ -305,7 +337,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         text: next,
         selection: TextSelection.collapsed(offset: next.length),
       );
-      _speakKey(key);
+      _speakNum(next);
       _onNumChanged(f.index, next);
     } else {
       final next = AmountKeyboardRules.applyKey(c.text, key);
@@ -315,7 +347,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         text: next,
         selection: TextSelection.collapsed(offset: next.length),
       );
-      _speakKey(key);
+      _speakAmount(next);
       _onAmountChanged(f.index, next, f.type == 'fr');
     }
   }

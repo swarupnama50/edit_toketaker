@@ -1,0 +1,229 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+import 'package:token_taker/vault.dart';
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:photo_manager/photo_manager.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Today's photos from the phone gallery (screenshots, camera, etc.),
+/// copied into the app so they behave like normal receipt files.
+class DeviceImages {
+  DeviceImages._();
+
+  static const String prefix = 'dev_';
+  static const String _folderName = 'device_images';
+  static const String _hiddenKey = 'device_hidden_ids';
+  static const int _dupSeconds = 90;
+  static const int _maxSide = 2400;
+
+  static String _nameOf(File f) => f.path.split(Platform.pathSeparator).last;
+  static bool isDevice(File f) => _nameOf(f).startsWith(prefix);
+
+  static String _idOf(File f) {
+    final n = _nameOf(f);
+    return n.substring(prefix.length, n.length - 4);
+  }
+
+  static String _safe(String id) => id.replaceAll(RegExp(r'[^A-Za-z0-9]'), '_');
+
+  static bool _isToday(DateTime d) {
+    final n = DateTime.now();
+    return d.year == n.year && d.month == n.month && d.day == n.day;
+  }
+
+  static Future<Directory> _folder() async {
+    final app = await getApplicationDocumentsDirectory();
+    final dir = Directory('${app.path}/$_folderName');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
+  }
+
+  /// Device copies already stored in the app.
+  static Future<List<File>> cached() async {
+    final dir = await _folder();
+    return dir
+        .listSync()
+        .whereType<File>()
+        .where((f) => isDevice(f) && f.path.toLowerCase().endsWith('.jpg'))
+        .toList();
+  }
+
+  static Future<List<File>>? _running;
+
+  /// [appFiles] = every receipt the app saved (saved + trash), used to skip
+  /// images the app itself put in the phone gallery.
+  static Future<List<File>> sync({required List<File> appFiles}) =>
+      _running ??= _sync(appFiles).whenComplete(() => _running = null);
+
+  static Future<List<File>> _sync(List<File> appFiles) async {
+    final keep = <File>[];
+    for (final f in await cached()) {
+      if (_isToday(f.lastModifiedSync())) {
+        keep.add(f);
+      } else {
+        try {
+          await f.delete();
+        } catch (_) {}
+      }
+    }
+
+    try {
+      final ps = await PhotoManager.requestPermissionExtend();
+      if (!ps.hasAccess) return keep;
+
+      final now = DateTime.now();
+      final start = DateTime(now.year, now.month, now.day);
+      final option = FilterOptionGroup(
+        imageOption: const FilterOption(needTitle: true),
+        createTimeCond: DateTimeCond(
+          min: start,
+          max: start.add(const Duration(days: 1)),
+        ),
+        orders: [
+          const OrderOption(type: OrderOptionType.createDate, asc: false),
+        ],
+      );
+
+      final paths = await PhotoManager.getAssetPathList(
+        onlyAll: true,
+        type: RequestType.image,
+        filterOption: option,
+      );
+      final assets =
+          paths.isEmpty
+              ? <AssetEntity>[]
+              : await paths.first.getAssetListRange(start: 0, end: 300);
+
+      final prefs = await SharedPreferences.getInstance();
+      final hidden = (prefs.getStringList(_hiddenKey) ?? <String>[]).toSet();
+      final vaultIdx = await Vault.index();
+
+      final byId = {for (final f in keep) _idOf(f): f};
+      final liveIds = <String>{};
+      final result = <File>[];
+      final folder = await _folder();
+
+      for (final a in assets) {
+        final id = _safe(a.id);
+        if (hidden.contains(id)) continue;
+        liveIds.add(id);
+
+        final existing = byId[id];
+        if (existing != null) {
+          result.add(existing);
+          continue;
+        }
+
+        if (Vault.matches(a, vaultIdx) || await _isDuplicate(a, appFiles)) {
+          continue;
+        }
+
+        final file = await _import(a, File('${folder.path}/$prefix$id.jpg'));
+        if (file != null) result.add(file);
+      }
+
+      // Deleted from the phone meanwhile -> remove our copy too.
+      for (final e in byId.entries) {
+        if (!liveIds.contains(e.key)) {
+          try {
+            await e.value.delete();
+          } catch (_) {}
+        }
+      }
+
+      return result;
+    } catch (e) {
+      debugPrint('Device images failed: $e');
+      return keep;
+    }
+  }
+
+  // ---------- duplicate check ----------
+
+  static final Map<String, (int, int)> _dimCache = {};
+
+  static Future<(int, int)?> _dims(File f) async {
+    final c = _dimCache[f.path];
+    if (c != null) return c;
+    try {
+      final buffer = await ui.ImmutableBuffer.fromUint8List(
+        await f.readAsBytes(),
+      );
+      final d = await ui.ImageDescriptor.encoded(buffer);
+      final r = (d.width, d.height);
+      d.dispose();
+      buffer.dispose();
+      _dimCache[f.path] = r;
+      return r;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> _isDuplicate(AssetEntity a, List<File> appFiles) async {
+    final title = (a.title ?? '').toLowerCase();
+    final created = a.createDateTime;
+
+    for (final f in appFiles) {
+      if (title.isNotEmpty && _nameOf(f).toLowerCase() == title) return true;
+
+      final diff = created.difference(f.lastModifiedSync()).inSeconds.abs();
+      if (diff > _dupSeconds) continue;
+
+      final d = await _dims(f);
+      if (d == null) continue;
+      final same = d.$1 == a.width && d.$2 == a.height;
+      final swapped = d.$1 == a.height && d.$2 == a.width;
+      if (same || swapped) return true;
+    }
+    return false;
+  }
+
+  // ---------- copy into the app (always JPG) ----------
+
+  static Future<File?> _import(AssetEntity a, File target) async {
+    try {
+      final title = (a.title ?? '').toLowerCase();
+      final isJpg = title.endsWith('.jpg') || title.endsWith('.jpeg');
+      final longest = math.max(a.width, a.height);
+      final big = longest > _maxSide;
+
+      Uint8List? bytes;
+      if (isJpg && !big && longest > 0) {
+        bytes = await a.originBytes;
+      } else {
+        final s = (longest > 0 && big) ? _maxSide / longest : 1.0;
+        final size =
+            longest > 0
+                ? ThumbnailSize((a.width * s).round(), (a.height * s).round())
+                : const ThumbnailSize(1600, 1600);
+        bytes = await a.thumbnailDataWithSize(
+          size,
+          format: ThumbnailFormat.jpeg,
+          quality: 95,
+        );
+      }
+      if (bytes == null) return null;
+
+      await target.writeAsBytes(bytes, flush: true);
+      await target.setLastModified(a.createDateTime);
+      return target;
+    } catch (e) {
+      debugPrint('Could not import ${a.id}: $e');
+      return null;
+    }
+  }
+
+  /// Removes a device image from the app Gallery only (not from the phone).
+  static Future<void> hide(File f) async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = List<String>.from(prefs.getStringList(_hiddenKey) ?? []);
+    final id = _idOf(f);
+    if (!list.contains(id)) list.add(id);
+    await prefs.setStringList(_hiddenKey, list);
+    if (await f.exists()) await f.delete();
+  }
+}
