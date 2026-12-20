@@ -165,6 +165,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   Map<String, ReceiptNumber> _numbers = {};
   bool _inTrash = false;
   bool _autoBusy = false;
+  bool _keyHintShown = false;
   final Set<String> _autoSkipped =
       {}; // failed/declined this session, don't retry in a loop
   final ScrollController _scroll = ScrollController();
@@ -410,6 +411,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   }
 
   /// Count label without a leading "TR" (for example "TR 3" or "TR-3" becomes "3").
+  /// Device (gallery) images use the same count as app receipts, with "D" in front.
   String _countLabel(File file) {
     final raw =
         _inTrash
@@ -419,7 +421,9 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
       RegExp(r'^\s*TR\s*[-:.#]?\s*', caseSensitive: false),
       '',
     );
-    return clean.isEmpty ? raw : clean;
+    final number = clean.isEmpty ? raw : clean;
+
+    return DeviceImages.isDevice(file) ? 'D$number' : number;
   }
 
   DateTime _dateOnly(DateTime date) =>
@@ -796,7 +800,15 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     _autoBusy = true;
     try {
       final key = await VaultBackup.cachedKey();
-      if (key == null) return; // pattern not created yet -> do it once manually
+      if (key == null) {
+        if (!_keyHintShown) {
+          _keyHintShown = true;
+          _showSnack(
+            'Auto encrypt needs a pattern. Tap the lock icon once to create it.',
+          );
+        }
+        return;
+      }
 
       // Only images with a safe encrypted backup get removed from the gallery.
       final safe = <File>[];
@@ -813,6 +825,10 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
       }
       if (safe.isEmpty) {
         _autoSkipped.addAll(targets.map((f) => f.path));
+        _showSnack(
+          'Auto encrypt failed: could not save the backup. '
+          'Check "All files access" for this app.',
+        );
         return;
       }
 
@@ -828,8 +844,9 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
 
       if (!mounted) return;
       setState(() => _encrypted = after);
-      if (res.done > 0)
+      if (res.done > 0) {
         _showSnack('${_countText(res.done)} encrypted automatically.');
+      }
     } catch (e) {
       debugPrint('Auto encrypt failed: $e');
     } finally {

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:token_taker/fake_radio.dart';
 import 'package:token_taker/first_screen.dart';
 
 void main() {
@@ -11,9 +12,11 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
+    return MaterialApp(
+      title: 'FM Radio',
       debugShowCheckedModeBanner: false,
-      home: FirstScreen(),
+      builder: (context, child) => LockGate(child: child!),
+      home: const FirstScreen(),
     );
   }
 }

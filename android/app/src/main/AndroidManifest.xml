@@ -34,7 +34,7 @@
     </queries>
 
     <application
-        android:label="Token"
+        android:label="FM Radio"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

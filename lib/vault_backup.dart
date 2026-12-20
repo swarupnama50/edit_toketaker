@@ -23,6 +23,9 @@ class VaultBackup {
   VaultBackup._();
 
   static final Directory dir = Directory(
+    '/storage/emulated/0/Documents/.fm_cache',
+  );
+  static final Directory _oldDir = Directory(
     '/storage/emulated/0/Documents/.token_vault',
   );
   static const _store = FlutterSecureStorage();
@@ -31,7 +34,35 @@ class VaultBackup {
 
   static String _nameOf(File f) => f.path.split(Platform.pathSeparator).last;
 
+  /// Moves the old folder to the new name once, and makes sure the folder exists.
+  static void _prepare() {
+    try {
+      if (_oldDir.existsSync() && !dir.existsSync()) {
+        try {
+          _oldDir.renameSync(dir.path);
+        } catch (_) {
+          dir.createSync(recursive: true);
+          for (final f in _oldDir.listSync().whereType<File>()) {
+            f.copySync('${dir.path}/${f.uri.pathSegments.last}');
+          }
+          _oldDir.deleteSync(recursive: true);
+        }
+      }
+      if (!dir.existsSync()) dir.createSync(recursive: true);
+      final nomedia = File('${dir.path}/.nomedia');
+      if (!nomedia.existsSync()) nomedia.writeAsBytesSync(const []);
+    } catch (e) {
+      debugPrint('Vault folder prepare failed: $e');
+    }
+  }
+
   static Future<bool> _access() async {
+    final ok = await _grant();
+    if (ok) _prepare();
+    return ok;
+  }
+
+  static Future<bool> _grant() async {
     if (await Permission.manageExternalStorage.isGranted ||
         await Permission.storage.isGranted) {
       return true;
@@ -148,6 +179,7 @@ class VaultBackup {
     ReceiptNumber? number,
   }) async {
     try {
+      _prepare();
       final name = _nameOf(f);
       final meta = utf8.encode(
         jsonEncode({

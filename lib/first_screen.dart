@@ -43,7 +43,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   );
 
   // ===== In-app keyboard (NEW) =====
-
+  bool _talkbackOn = SettingsKeys.keyboardTalkbackDefault;
   bool _useCustomKeyboard = true; // default ON
   final ValueNotifier<bool> _customKbVisible = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _kbAmountMode = ValueNotifier<bool>(false);
@@ -262,6 +262,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
   // Speak text (stops anything still being spoken first).
   Future<void> _say(String text) async {
+    if (!_talkbackOn) return;
     await _tts.stop();
     await _tts.speak(text);
   }
@@ -839,6 +840,11 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                 setState(() => _useCustomKeyboard = value);
                 _updateCustomKeyboardVisibility();
               },
+              talkback: _talkbackOn,
+              onTalkbackChanged: (value) {
+                _talkbackOn = value;
+                if (!value) _tts.stop(); // cut off anything still being spoken
+              },
               onAutoTrChanged: _checkAutoTrSchedule,
               showMessage: _showAppSnackBar,
             ),
@@ -1286,8 +1292,11 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   Future<void> _loadMode() async {
     final prefs = await SharedPreferences.getInstance();
     final savedMode = prefs.getBool('isTRMode') ?? false;
-    _useCustomKeyboard = prefs.getBool(SettingsKeys.customKeyboard) ?? true;
 
+    _useCustomKeyboard = prefs.getBool(SettingsKeys.customKeyboard) ?? true;
+    _talkbackOn =
+        prefs.getBool(SettingsKeys.keyboardTalkback) ??
+        SettingsKeys.keyboardTalkbackDefault;
     if (!mounted) return;
 
     await _restoreWorkingState(savedMode);

@@ -15,7 +15,8 @@ class SettingsKeys {
   static const String autoTrPendingOff = 'auto_tr_pending_off';
   static const String keepNameOnClear = 'keep_name_on_clear';
   static const String customKeyboard = 'use_custom_keyboard';
-
+  static const String keyboardTalkback = 'keyboard_talkback';
+  static const bool keyboardTalkbackDefault = false;
   static const bool autoTrDefaultEnabled = true;
   static const int autoTrDefaultHour = 16;
   static const int autoTrDefaultMinute = 35;
@@ -44,10 +45,15 @@ class SettingsScreen extends StatefulWidget {
   final Future<void> Function() onAutoTrChanged;
   final void Function(String message) showMessage;
 
+  final bool talkback;
+  final ValueChanged<bool> onTalkbackChanged;
+
   const SettingsScreen({
     super.key,
     required this.appKeyboard,
     required this.onAppKeyboardChanged,
+    required this.talkback,
+    required this.onTalkbackChanged,
     required this.onAutoTrChanged,
     required this.showMessage,
   });
@@ -64,6 +70,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   static const Color _mutedText = Color(0xFF687282);
 
   bool _clearAfterSave = SettingsKeys.clearAfterSaveDefault;
+  bool _talkback = SettingsKeys.keyboardTalkbackDefault;
   int _valueSize = 0; // 0 = default, +1 bigger, -1 smaller
 
   static const _saveChoices = [
@@ -129,6 +136,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _appKeyboard = widget.appKeyboard;
+    _talkback = widget.talkback;
     _load();
   }
 
@@ -793,6 +801,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             widget.onAppKeyboardChanged(value);
                             await _prefs.setBool(
                               SettingsKeys.customKeyboard,
+                              value,
+                            );
+                          },
+                        ),
+                        _switchTile(
+                          icon: Icons.record_voice_over_outlined,
+                          title: 'Keyboard talkback',
+                          subtitle:
+                              'Speak numbers and amounts aloud while typing. '
+                              'Works with the app keyboard only.',
+                          value: _talkback,
+                          onChanged: (value) async {
+                            setState(() => _talkback = value);
+                            widget.onTalkbackChanged(value);
+                            await _prefs.setBool(
+                              SettingsKeys.keyboardTalkback,
                               value,
                             );
                           },
