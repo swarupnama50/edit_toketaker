@@ -1,0 +1,266 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:encrypt/encrypt.dart' as enc;
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:pointycastle/export.dart' as pc;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:token_taker/device_images.dart';
+import 'package:token_taker/pattern_pad.dart';
+import 'package:token_taker/receipttotal_calculate_sharehelper.dart';
+import 'package:token_taker/saved_tokens.dart';
+import 'package:token_taker/vault.dart';
+
+/// Encrypted copies in a hidden shared folder. They survive uninstall and
+/// open only with the pattern.
+class VaultBackup {
+  VaultBackup._();
+
+  static final Directory dir = Directory(
+    '/storage/emulated/0/Documents/.token_vault',
+  );
+  static const _store = FlutterSecureStorage();
+  static const _keyName = 'vault_backup_key';
+  static const _checkedKey = 'vault_restore_checked';
+
+  static String _nameOf(File f) => f.path.split(Platform.pathSeparator).last;
+
+  static Future<bool> _access() async {
+    if (await Permission.manageExternalStorage.isGranted ||
+        await Permission.storage.isGranted) {
+      return true;
+    }
+    if ((await Permission.manageExternalStorage.request()).isGranted) {
+      return true;
+    }
+    return (await Permission.storage.request()).isGranted;
+  }
+
+  static Future<Uint8List?> _cached() async {
+    final k = await _store.read(key: _keyName);
+    return k == null ? null : base64Decode(k);
+  }
+
+  /// Key saved after the first pattern setup. Null if the pattern was never created.
+  static Future<Uint8List?> cachedKey() => _cached();
+
+  // ---------- crypto ----------
+
+  static Uint8List _derive(List<int> pattern, Uint8List salt) {
+    final kd = pc.PBKDF2KeyDerivator(pc.HMac(pc.SHA256Digest(), 64))
+      ..init(pc.Pbkdf2Parameters(salt, 100000, 32));
+    return kd.process(Uint8List.fromList(utf8.encode(pattern.join('-'))));
+  }
+
+  static Uint8List _seal(Uint8List data, Uint8List key) {
+    final iv = enc.IV.fromSecureRandom(12);
+    final aes = enc.Encrypter(enc.AES(enc.Key(key), mode: enc.AESMode.gcm));
+    final out = aes.encryptBytes(data, iv: iv).bytes;
+    return (BytesBuilder()
+          ..add(iv.bytes)
+          ..add(out))
+        .toBytes();
+  }
+
+  static Uint8List _open(Uint8List blob, Uint8List key) {
+    final iv = enc.IV(Uint8List.sublistView(blob, 0, 12));
+    final aes = enc.Encrypter(enc.AES(enc.Key(key), mode: enc.AESMode.gcm));
+    return Uint8List.fromList(
+      aes.decryptBytes(enc.Encrypted(Uint8List.sublistView(blob, 12)), iv: iv),
+    );
+  }
+
+  // ---------- key (pattern asked only when there is no cached key) ----------
+
+  static Future<Uint8List?> ensureKey(BuildContext context) async {
+    final cached = await _cached();
+    if (cached != null) return cached;
+    if (!await _access()) return null;
+
+    final saltFile = File('${dir.path}/salt.bin');
+    final checkFile = File('${dir.path}/check.bin');
+    Uint8List? key;
+
+    if (saltFile.existsSync() && checkFile.existsSync()) {
+      // Reinstall: the vault already exists, ask for the pattern.
+      final salt = await saltFile.readAsBytes();
+      final check = await checkFile.readAsBytes();
+      var title = 'Draw your pattern';
+      while (true) {
+        if (!context.mounted) return null;
+        final p = await askPattern(context, title);
+        if (p == null) return null;
+        final k = await Isolate.run(() => _derive(p, salt));
+        try {
+          _open(check, k);
+          key = k;
+          break;
+        } catch (_) {
+          title = 'Wrong pattern. Try again';
+        }
+      }
+    } else {
+      // First time: create the pattern.
+      var title = 'Create a pattern';
+      while (true) {
+        if (!context.mounted) return null;
+        final a = await askPattern(context, title);
+        if (a == null || !context.mounted) return null;
+        final b = await askPattern(context, 'Draw it again to confirm');
+        if (b == null) return null;
+        if (a.join('-') != b.join('-')) {
+          title = 'Did not match. Create a pattern again';
+          continue;
+        }
+        final rnd = Random.secure();
+        final salt = Uint8List.fromList(
+          List.generate(16, (_) => rnd.nextInt(256)),
+        );
+        final k = await Isolate.run(() => _derive(a, salt));
+        await dir.create(recursive: true);
+        await File('${dir.path}/.nomedia').writeAsBytes(const []);
+        await saltFile.writeAsBytes(salt, flush: true);
+        await checkFile.writeAsBytes(
+          _seal(Uint8List.fromList(utf8.encode('token_taker_ok')), k),
+          flush: true,
+        );
+        key = k;
+        break;
+      }
+    }
+
+    await _store.write(key: _keyName, value: base64Encode(key));
+    return key;
+  }
+
+  // ---------- backup one image ----------
+
+  static Future<bool> backup(
+    File f,
+    Uint8List key, {
+    int? total,
+    ReceiptNumber? number,
+  }) async {
+    try {
+      final name = _nameOf(f);
+      final meta = utf8.encode(
+        jsonEncode({
+          'ms': f.lastModifiedSync().millisecondsSinceEpoch,
+          'dev': DeviceImages.isDevice(f),
+          'total': total,
+          'no': number?.no,
+          'tr': number?.tr,
+        }),
+      );
+      final img = await f.readAsBytes();
+      final head = ByteData(4)..setUint32(0, meta.length);
+      final plain =
+          (BytesBuilder()
+                ..add(head.buffer.asUint8List())
+                ..add(meta)
+                ..add(img))
+              .toBytes();
+      final sealed = await Isolate.run(() => _seal(plain, key));
+      await File('${dir.path}/$name.enc').writeAsBytes(sealed, flush: true);
+      return true;
+    } catch (e) {
+      debugPrint('Backup failed: $e');
+      return false;
+    }
+  }
+
+  static Future<void> remove(String name) async {
+    try {
+      final f = File('${dir.path}/$name.enc');
+      if (await f.exists()) await f.delete();
+    } catch (_) {}
+  }
+
+  // ---------- restore everything after reinstall ----------
+
+  static Future<int> restoreAll(Uint8List key) async {
+    if (!dir.existsSync()) return 0;
+    final receipts = await ReceiptStorage.receiptsDir();
+    final trash = await ReceiptStorage.trashDir();
+    final devDir = await DeviceImages.folder();
+    final restoredNames = <String>[];
+
+    for (final e in dir.listSync().whereType<File>()) {
+      final fname = _nameOf(e);
+      if (!fname.endsWith('.enc')) continue;
+      final name = fname.substring(0, fname.length - 4);
+
+      try {
+        final isDev = name.startsWith(DeviceImages.prefix);
+        final target = File('${(isDev ? devDir : receipts).path}/$name');
+        if (target.existsSync() || File('${trash.path}/$name').existsSync()) {
+          continue;
+        }
+
+        final blob = await e.readAsBytes();
+        final plain = await Isolate.run(() => _open(blob, key));
+        final len = ByteData.sublistView(plain, 0, 4).getUint32(0);
+        final meta =
+            jsonDecode(utf8.decode(plain.sublist(4, 4 + len)))
+                as Map<String, dynamic>;
+        final img = plain.sublist(4 + len);
+
+        await target.writeAsBytes(img, flush: true);
+        final when = DateTime.fromMillisecondsSinceEpoch(meta['ms'] as int);
+        await target.setLastModified(when);
+
+        if (!isDev) {
+          if (meta['total'] != null) {
+            await ReceiptTotals.save(name, (meta['total'] as num).toInt());
+          }
+          if (meta['no'] != null) {
+            await ReceiptNumbers.save(
+              name,
+              (meta['no'] as num).toInt(),
+              meta['tr'] == true,
+            );
+          }
+          // An older receipt would go straight to Trash, so mark it restored.
+          final n = DateTime.now();
+          if (DateTime(
+            when.year,
+            when.month,
+            when.day,
+          ).isBefore(DateTime(n.year, n.month, n.day))) {
+            await File(
+              '${receipts.path}/$name.restored',
+            ).writeAsString('restored', flush: true);
+          }
+        }
+        restoredNames.add(name);
+      } catch (err) {
+        debugPrint('Restore failed for $fname: $err');
+      }
+    }
+
+    await Vault.markAll(restoredNames);
+    return restoredNames.length;
+  }
+
+  /// Runs once after a fresh install.
+  static Future<int> startupRestore(BuildContext context) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_checkedKey) == true) return 0;
+    await prefs.setBool(_checkedKey, true);
+
+    if (await _cached() != null) return 0;
+    if (!await _access()) return 0;
+    if (!File('${dir.path}/salt.bin').existsSync()) return 0;
+    if (!context.mounted) return 0;
+
+    final key = await ensureKey(context);
+    if (key == null) return 0;
+    return restoreAll(key);
+  }
+}

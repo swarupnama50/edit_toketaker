@@ -1739,7 +1739,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
             isDense: true,
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 5,
-              vertical: 4,
+              vertical: 6.9,
             ),
             prefixStyle: const TextStyle(
               fontSize: 19,
@@ -2454,14 +2454,14 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   // ================= UI =================
 
   Widget buildRow(int index) {
-    const double gap = 3;
+    const double gap = 4;
     // The first blank Num box is highlighted, so it is clear where to type.
     final firstEmptyIndex = numControllers.indexWhere(
       (c) => c.text.trim().isEmpty,
     );
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 0),
+      padding: const EdgeInsets.symmetric(vertical: 1.4),
       child: Row(
         children: [
           Expanded(

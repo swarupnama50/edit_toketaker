@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:token_taker/vault_backup.dart';
 
 /// Today's photos from the phone gallery (screenshots, camera, etc.),
 /// copied into the app so they behave like normal receipt files.
@@ -41,6 +42,8 @@ class DeviceImages {
     return dir;
   }
 
+  static Future<Directory> folder() => _folder();
+
   /// Device copies already stored in the app.
   static Future<List<File>> cached() async {
     final dir = await _folder();
@@ -59,9 +62,11 @@ class DeviceImages {
       _running ??= _sync(appFiles).whenComplete(() => _running = null);
 
   static Future<List<File>> _sync(List<File> appFiles) async {
+    final encrypted = await Vault.names();
+
     final keep = <File>[];
     for (final f in await cached()) {
-      if (_isToday(f.lastModifiedSync())) {
+      if (_isToday(f.lastModifiedSync()) || encrypted.contains(_nameOf(f))) {
         keep.add(f);
       } else {
         try {
@@ -69,7 +74,6 @@ class DeviceImages {
         } catch (_) {}
       }
     }
-
     try {
       final ps = await PhotoManager.requestPermissionExtend();
       if (!ps.hasAccess) return keep;
@@ -99,7 +103,6 @@ class DeviceImages {
 
       final prefs = await SharedPreferences.getInstance();
       final hidden = (prefs.getStringList(_hiddenKey) ?? <String>[]).toSet();
-      final vaultIdx = await Vault.index();
 
       final byId = {for (final f in keep) _idOf(f): f};
       final liveIds = <String>{};
@@ -117,20 +120,27 @@ class DeviceImages {
           continue;
         }
 
-        if (Vault.matches(a, vaultIdx) || await _isDuplicate(a, appFiles)) {
-          continue;
-        }
+        if (await _isDuplicate(a, appFiles)) continue;
 
         final file = await _import(a, File('${folder.path}/$prefix$id.jpg'));
         if (file != null) result.add(file);
       }
 
-      // Deleted from the phone meanwhile -> remove our copy too.
+      // Deleted from the phone meanwhile -> remove our copy too
+      // (but never an encrypted one, its gallery copy is meant to be gone).
       for (final e in byId.entries) {
-        if (!liveIds.contains(e.key)) {
+        if (!liveIds.contains(e.key) && !encrypted.contains(_nameOf(e.value))) {
           try {
             await e.value.delete();
           } catch (_) {}
+        }
+      }
+
+      // Encrypted images are no longer in the gallery, keep showing them.
+      final inResult = result.map((f) => f.path).toSet();
+      for (final f in keep) {
+        if (encrypted.contains(_nameOf(f)) && !inResult.contains(f.path)) {
+          result.add(f);
         }
       }
 
@@ -224,6 +234,8 @@ class DeviceImages {
     final id = _idOf(f);
     if (!list.contains(id)) list.add(id);
     await prefs.setStringList(_hiddenKey, list);
+    await Vault.forget([_nameOf(f)]);
+    await VaultBackup.remove(_nameOf(f));
     if (await f.exists()) await f.delete();
   }
 }

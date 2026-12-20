@@ -20,6 +20,8 @@ class SettingsKeys {
   static const int autoTrDefaultHour = 16;
   static const int autoTrDefaultMinute = 35;
   static const String clearAfterSave = 'clear_after_save';
+  static const String autoEncrypt = 'auto_encrypt_enabled';
+  static const bool autoEncryptDefault = true;
   static const String valueSizeLevel = 'value_size_level';
   static const bool clearAfterSaveDefault = false;
 
@@ -110,6 +112,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _appKeyboard = true;
   bool _autoTrEnabled = SettingsKeys.autoTrDefaultEnabled;
   bool _keepNameOnClear = true;
+  bool _autoEncrypt = SettingsKeys.autoEncryptDefault;
   TimeOfDay _autoTrTime = const TimeOfDay(
     hour: SettingsKeys.autoTrDefaultHour,
     minute: SettingsKeys.autoTrDefaultMinute,
@@ -168,6 +171,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           prefs.getBool(SettingsKeys.autoTrEnabled) ??
           SettingsKeys.autoTrDefaultEnabled;
       _keepNameOnClear = prefs.getBool(SettingsKeys.keepNameOnClear) ?? true;
+      _autoEncrypt =
+          prefs.getBool(SettingsKeys.autoEncrypt) ??
+          SettingsKeys.autoEncryptDefault;
       _autoTrTime = TimeOfDay(
         hour:
             prefs.getInt(SettingsKeys.autoTrHour) ??
@@ -705,7 +711,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ],
                     ),
-
+                    _card(
+                      icon: Icons.lock_outline,
+                      title: 'Encryption',
+                      children: [
+                        _switchTile(
+                          icon: Icons.enhanced_encryption_outlined,
+                          title: 'Auto encrypt',
+                          subtitle:
+                              'Automatically encrypt new phone gallery images '
+                              'and remove them from the gallery. '
+                              'You can still encrypt manually.',
+                          value: _autoEncrypt,
+                          onChanged: (value) async {
+                            setState(() => _autoEncrypt = value);
+                            await _prefs.setBool(
+                              SettingsKeys.autoEncrypt,
+                              value,
+                            );
+                          },
+                        ),
+                      ],
+                    ),
                     // ---------- TR MODE ----------
                     _card(
                       icon: Icons.schedule,

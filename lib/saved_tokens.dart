@@ -9,6 +9,8 @@ import 'package:token_taker/receipt_viewer_screen.dart';
 import 'package:token_taker/receipttotal_calculate_sharehelper.dart';
 import 'package:token_taker/device_images.dart';
 import 'package:token_taker/vault.dart';
+import 'package:token_taker/vault_backup.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Smooth fade when opening the viewer.
 Route<T> _fadeRoute<T>(Widget page) {
@@ -98,11 +100,6 @@ class ReceiptStorage {
   }
 
   static Future<void> moveToTrash(File file) async {
-    if (DeviceImages.isDevice(file)) {
-      await DeviceImages.hide(file);
-      return;
-    }
-
     final marker = File(
       '${file.parent.path}/${ReceiptTotals.nameOf(file)}.restored',
     );
@@ -126,6 +123,10 @@ class ReceiptStorage {
   }
 
   static Future<void> deleteForever(File file) async {
+    // A device image deleted forever must not be imported again.
+    if (DeviceImages.isDevice(file)) {
+      await DeviceImages.hide(file);
+    }
     final marker = File(
       '${file.parent.path}/${ReceiptTotals.nameOf(file)}.restored',
     );
@@ -140,6 +141,8 @@ class ReceiptStorage {
 
     await ReceiptTotals.removeAll([ReceiptTotals.nameOf(file)]);
     await ReceiptNumbers.removeAll([ReceiptTotals.nameOf(file)]);
+    await Vault.forget([ReceiptTotals.nameOf(file)]);
+    await VaultBackup.remove(ReceiptTotals.nameOf(file));
   }
 }
 
@@ -158,9 +161,12 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   List<File> _trash = [];
   final Set<String> _selectedPaths = {};
   Map<String, int> _totals = {};
+  Set<String> _encrypted = {};
   Map<String, ReceiptNumber> _numbers = {};
   bool _inTrash = false;
-
+  bool _autoBusy = false;
+  final Set<String> _autoSkipped =
+      {}; // failed/declined this session, don't retry in a loop
   final ScrollController _scroll = ScrollController();
   final GlobalKey _listKey = GlobalKey();
   final Map<String, GlobalKey> _cellKeys = {};
@@ -195,12 +201,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
 
-    _receipts =
-        widget.receipts
-            .where(
-              (f) => !ReceiptStorage.isOld(f) || ReceiptStorage.isRestored(f),
-            )
-            .toList();
+    _receipts = List<File>.from(widget.receipts);
 
     _sort(_receipts);
 
@@ -208,6 +209,16 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
 
     _reloadSaved().then((_) {
       if (mounted) _loadTrash();
+    });
+
+    // After a reinstall: ask the pattern once and bring the images back.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final n = await VaultBackup.startupRestore(context);
+      if (n > 0 && mounted) {
+        await _reloadSaved();
+        await _loadTrash();
+        _showSnack('${_countText(n)} restored.');
+      }
     });
   }
 
@@ -292,6 +303,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     for (final file in files) {
       try {
         await ReceiptStorage.deleteForever(file);
+
         deleted++;
       } catch (_) {
         failed++;
@@ -366,7 +378,6 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   }
 
   Future<void> _reloadSaved() async {
-    await ReceiptStorage.trashOld();
     final files = await ReceiptStorage.listJpgs(
       await ReceiptStorage.receiptsDir(),
     );
@@ -376,14 +387,17 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     final device = await DeviceImages.sync(appFiles: [...files, ...trash]);
     final numbers = await ReceiptNumbers.loadAll();
     final totals = await ReceiptTotals.loadAll();
+    final encrypted = await Vault.names();
     if (mounted) {
       setState(() {
+        _encrypted = encrypted;
         _numbers = numbers;
         _totals = totals;
         final all = [...files, ...device];
         _sort(all);
         _receipts = all;
       });
+      unawaited(_autoEncryptNew());
     }
   }
 
@@ -751,24 +765,166 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     }
   }
 
-  Future<void> _encryptSelected() async {
-    final files = _selectedFiles;
-    if (files.isEmpty) return;
+  /// Images still not encrypted (only the selected ones while selecting).
+  List<File> get _encryptTargets {
+    final base = _isSelecting ? _selectedFiles : _receipts;
+    return base
+        .where((f) => !_encrypted.contains(ReceiptTotals.nameOf(f)))
+        .toList();
+  }
 
-    final hasPattern = await Vault.hasPattern();
-    if (!mounted) return;
-    if (!hasPattern) {
-      final created = await Vault.setup(context);
-      if (!created || !mounted) return;
+  /// Encrypts every new, not-yet-encrypted gallery image automatically.
+  /// Runs silently with the saved key; never asks for the pattern.
+  Future<void> _autoEncryptNew() async {
+    if (_autoBusy || !mounted) return;
+
+    final prefs = await SharedPreferences.getInstance();
+    final enabled = prefs.getBool('auto_encrypt_enabled') ?? true;
+    if (!enabled) return;
+
+    final plain = await Vault.plainNames();
+    final targets =
+        _receipts.where((f) {
+          final n = ReceiptTotals.nameOf(f);
+          return DeviceImages.isDevice(f) &&
+              !_encrypted.contains(n) &&
+              !plain.contains(n) &&
+              !_autoSkipped.contains(f.path);
+        }).toList();
+    if (targets.isEmpty) return;
+
+    _autoBusy = true;
+    try {
+      final key = await VaultBackup.cachedKey();
+      if (key == null) return; // pattern not created yet -> do it once manually
+
+      // Only images with a safe encrypted backup get removed from the gallery.
+      final safe = <File>[];
+      for (final f in targets) {
+        final n = ReceiptTotals.nameOf(f);
+        if (await VaultBackup.backup(
+          f,
+          key,
+          total: _totals[n],
+          number: _numbers[n],
+        )) {
+          safe.add(f);
+        }
+      }
+      if (safe.isEmpty) {
+        _autoSkipped.addAll(targets.map((f) => f.path));
+        return;
+      }
+
+      final res = await Vault.encryptFiles(
+        safe,
+      ); // Android may show its confirm dialog
+      final after = await Vault.names();
+
+      // Not encrypted (user declined / failed): don't retry until the app restarts.
+      for (final f in targets) {
+        if (!after.contains(ReceiptTotals.nameOf(f))) _autoSkipped.add(f.path);
+      }
+
+      if (!mounted) return;
+      setState(() => _encrypted = after);
+      if (res.done > 0)
+        _showSnack('${_countText(res.done)} encrypted automatically.');
+    } catch (e) {
+      debugPrint('Auto encrypt failed: $e');
+    } finally {
+      _autoBusy = false;
+    }
+  }
+
+  Future<void> _encrypt() async {
+    final files = _encryptTargets;
+    if (files.isEmpty) {
+      _showSnack('All images are already encrypted.');
+      return;
     }
 
     final ok = await _confirm(
       title: 'Encrypt?',
       message:
-          'Encrypt ${_countText(files.length)}? They will be hidden from '
-          'Tokens and removed from your phone gallery. Open them with your '
-          'pattern using the lock button.',
+          'Encrypt ${_countText(files.length)}? They will be removed from '
+          'your phone gallery and will show only in this app. Android may '
+          'ask you to confirm.',
       action: 'Encrypt',
+      danger: false,
+    );
+    if (!ok || !mounted) return;
+
+    // Pattern is asked only the first time, or after a reinstall.
+    final key = await VaultBackup.ensureKey(context);
+    if (key == null || !mounted) {
+      _showSnack('Storage permission and pattern are needed to encrypt.');
+      return;
+    }
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder:
+          (_) => const PopScope(
+            canPop: false,
+            child: Center(child: CircularProgressIndicator()),
+          ),
+    );
+
+    ({int done, int failed}) r;
+    try {
+      await VaultBackup.restoreAll(key);
+
+      // Only images with a safe encrypted backup are removed from the gallery.
+      final safe = <File>[];
+      for (final f in files) {
+        final n = ReceiptTotals.nameOf(f);
+        if (await VaultBackup.backup(
+          f,
+          key,
+          total: _totals[n],
+          number: _numbers[n],
+        )) {
+          safe.add(f);
+        }
+      }
+
+      final res = await Vault.encryptFiles(safe);
+      await Vault.unmarkPlain(safe.map((f) => ReceiptTotals.nameOf(f)));
+      r = (done: res.done, failed: res.failed + (files.length - safe.length));
+    } finally {
+      if (mounted) Navigator.pop(context);
+    }
+    if (!mounted) return;
+
+    setState(() => _selectedPaths.clear());
+    await _reloadSaved();
+    await _loadTrash();
+
+    _showSnack(
+      r.failed == 0
+          ? '${_countText(r.done)} encrypted.'
+          : '${r.done} encrypted. ${r.failed} not encrypted.',
+    );
+  }
+
+  Future<void> _decrypt() async {
+    final files =
+        _selectedFiles
+            .where((f) => _encrypted.contains(ReceiptTotals.nameOf(f)))
+            .toList();
+    if (files.isEmpty) {
+      _showSnack('Select encrypted images to decrypt.');
+      return;
+    }
+
+    final ok = await _confirm(
+      title: 'Decrypt?',
+      message:
+          'Decrypt ${_countText(files.length)}? They will be saved back to '
+          'your phone gallery and will no longer be encrypted.',
+      action: 'Decrypt',
       danger: false,
     );
     if (!ok || !mounted) return;
@@ -785,7 +941,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
 
     ({int done, int failed}) r;
     try {
-      r = await Vault.encryptFiles(files);
+      r = await Vault.decryptFiles(files);
     } finally {
       if (mounted) Navigator.pop(context);
     }
@@ -797,26 +953,22 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
 
     _showSnack(
       r.failed == 0
-          ? '${_countText(r.done)} encrypted.'
-          : '${r.done} encrypted. ${r.failed} failed.',
+          ? '${_countText(r.done)} decrypted.'
+          : '${r.done} decrypted. ${r.failed} could not be decrypted.',
     );
   }
 
-  Future<void> _openVault() async {
-    final ok = await Vault.unlock(context);
-    if (!ok || !mounted) return;
-
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        settings: const RouteSettings(name: 'vault'),
-        builder: (_) => const VaultScreen(),
+  Widget _encryptButton() {
+    final n = _encryptTargets.length;
+    return IconButton(
+      tooltip: n == 0 ? 'All encrypted' : 'Encrypt $n',
+      icon: Badge(
+        isLabelVisible: n > 0,
+        label: Text('$n'),
+        child: Icon(n == 0 ? Icons.lock : Icons.lock_open),
       ),
+      onPressed: _encrypt,
     );
-
-    if (!mounted) return;
-    await _reloadSaved();
-    await _loadTrash();
   }
 
   Future<void> _shareFiles(List<File> files) async {
@@ -1343,11 +1495,12 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
           title: title,
           actions: [
             if (_isSelecting) ...[
+              if (!_inTrash) _encryptButton(),
               if (!_inTrash)
                 IconButton(
-                  tooltip: 'Encrypt',
-                  icon: const Icon(Icons.lock_outline),
-                  onPressed: _encryptSelected,
+                  tooltip: 'Decrypt',
+                  icon: const Icon(Icons.no_encryption_outlined),
+                  onPressed: _decrypt,
                 ),
               IconButton(
                 tooltip:
@@ -1368,11 +1521,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
                   style: TextButton.styleFrom(foregroundColor: Colors.white),
                 ),
             ] else
-              IconButton(
-                tooltip: 'Encrypted images',
-                icon: const Icon(Icons.lock),
-                onPressed: _openVault,
-              ),
+              _encryptButton(),
           ],
         ),
         body:
