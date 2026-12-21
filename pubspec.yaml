@@ -44,6 +44,6 @@ flutter:
 flutter_launcher_icons:
   android: true
   ios: false
-  image_path: "assets/radio_icon.png"
-  adaptive_icon_background: "#14181F"
-  adaptive_icon_foreground: "assets/radio_icon.png"
+  image_path: "assets/icon/fm_icon.png"
+  adaptive_icon_background: "#3A9BD1"
+  adaptive_icon_foreground: "assets/icon/fm_icon.png"

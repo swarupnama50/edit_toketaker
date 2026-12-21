@@ -17,6 +17,38 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+                var buzz: android.media.AudioTrack? = null
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "token_taker/buzz")
+            .setMethodCallHandler { call, result ->
+                buzz?.release()
+                buzz = null
+                if (call.method == "play") {
+                    val rate = 22050
+                    val random = java.util.Random(7)
+                    var soft = 0.0
+                    // 2 seconds of static with a low hum and crackle
+                    val samples = ShortArray(rate * 2) { i ->
+                        val noise = random.nextDouble() * 2 - 1
+                        soft += 0.45 * (noise - soft)
+                        val hum = Math.sin(2 * Math.PI * 100 * i / rate)
+                        val crackle = if (random.nextInt(1800) == 0) noise * 0.5 else 0.0
+                        ((soft * 0.13 + hum * 0.05 + crackle * 0.6) * 32767).toInt().toShort()
+                    }
+                    buzz = android.media.AudioTrack(
+                        android.media.AudioManager.STREAM_MUSIC,
+                        rate,
+                        android.media.AudioFormat.CHANNEL_OUT_MONO,
+                        android.media.AudioFormat.ENCODING_PCM_16BIT,
+                        samples.size * 2,
+                        android.media.AudioTrack.MODE_STATIC
+                    ).apply {
+                        write(samples, 0, samples.size)
+                        setLoopPoints(0, samples.size, -1)
+                        play()
+                    }
+                }
+                result.success(null)
+            }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
