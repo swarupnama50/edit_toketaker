@@ -651,6 +651,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   }
 
   int _todayReceiptCount = 0;
+  double _discountPercent = 0;
 
   Future<void> _copyTokenData() async {
     final lines = <String>[];
@@ -850,6 +851,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
             ),
       ),
     );
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() => _discountPercent = SettingsKeys.activeDiscount(prefs));
   }
 
   Future<void> _refreshDrafts() async {
@@ -1297,6 +1301,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     _talkbackOn =
         prefs.getBool(SettingsKeys.keyboardTalkback) ??
         SettingsKeys.keyboardTalkbackDefault;
+    _discountPercent = SettingsKeys.activeDiscount(prefs);
     if (!mounted) return;
 
     await _restoreWorkingState(savedMode);
@@ -2677,7 +2682,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
           scrolledUnderElevation: 0,
           titleSpacing: 0,
           title: SizedBox(
-            width: 150,
+            width: _discountPercent > 0 ? 88 : 150,
             height: 32, // was 40
             child: TextField(
               controller: nameController,
@@ -2701,6 +2706,32 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                 return Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (_discountPercent > 0)
+                      SizedBox(
+                        width: 62,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Column(
+                            children: [
+                              Text(
+                                '${SettingsKeys.percentText(_discountPercent)}% off',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: Colors.blueGrey,
+                                ),
+                              ),
+                              Text(
+                                '₹${SettingsKeys.afterDiscount(getTotalAmount(), _discountPercent)}',
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF2E7D32),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     SizedBox(
                       width: 34,
                       height: 34,

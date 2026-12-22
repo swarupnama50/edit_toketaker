@@ -256,11 +256,6 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
       final db = _dateOnly(mb);
       if (da != db) return db.compareTo(da);
 
-      // Device images go after the app's receipts of that day.
-      final xa = DeviceImages.isDevice(a);
-      final xb = DeviceImages.isDevice(b);
-      if (xa != xb) return xa ? 1 : -1;
-
       // Inside a day: TR first, then FR/SR.
       final ta = _isTR(a);
       final tb = _isTR(b);
@@ -386,6 +381,9 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
       await ReceiptStorage.trashDir(),
     );
     final device = await DeviceImages.sync(appFiles: [...files, ...trash]);
+    final appImages = [...files, ...trash];
+    await Vault.markAll(appImages.map(ReceiptTotals.nameOf));
+    unawaited(VaultBackup.secureAppImages(appImages));
     final numbers = await ReceiptNumbers.loadAll();
     final totals = await ReceiptTotals.loadAll();
     final encrypted = await Vault.names();
@@ -410,20 +408,45 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     return '${two(hour12)}:${two(date.minute)} $period';
   }
 
-  /// Count label without a leading "TR" (for example "TR 3" or "TR-3" becomes "3").
-  /// Device (gallery) images use the same count as app receipts, with "D" in front.
-  String _countLabel(File file) {
-    final raw =
-        _inTrash
-            ? (_numbers[ReceiptTotals.nameOf(file)]?.label ?? '–')
-            : ReceiptPosition.labelFor(file, _receipts, _numbers);
-    final clean = raw.replaceFirst(
-      RegExp(r'^\s*TR\s*[-:.#]?\s*', caseSensitive: false),
-      '',
-    );
-    final number = clean.isEmpty ? raw : clean;
+  /// One shared count per day for app and device images (TR is separate).
+  Map<String, int> _positions = {};
 
-    return DeviceImages.isDevice(file) ? 'D$number' : number;
+  Map<String, int> _mergedPositions() {
+    final counters = <DateTime, int>{};
+    final result = <String, int>{};
+
+    // _receipts is newest first, so reversed gives oldest = 1.
+    for (final f in _receipts.reversed) {
+      if (_isTR(f)) continue;
+      final day = _dateOnly(f.lastModifiedSync());
+      final next = (counters[day] ?? 0) + 1;
+      counters[day] = next;
+      result[f.path] = next;
+    }
+    return result;
+  }
+
+  /// Device images show a single "D" in front of the number.
+  String _countLabel(File file) {
+    final String raw;
+    if (_inTrash) {
+      raw = _numbers[ReceiptTotals.nameOf(file)]?.label ?? '';
+    } else if (_isTR(file)) {
+      raw = ReceiptPosition.labelFor(file, _receipts, _numbers);
+    } else {
+      raw = '${_positions[file.path] ?? ''}';
+    }
+
+    final number = raw
+        .replaceFirst(RegExp(r'^\s*TR\s*[-:.#]?\s*', caseSensitive: false), '')
+        // Removes any "D" already there, so it never becomes "DD".
+        .replaceFirst(
+          RegExp(r'^\s*(D\s*[-:.#]?\s*)+', caseSensitive: false),
+          '',
+        );
+
+    if (DeviceImages.isDevice(file)) return 'D$number';
+    return number.isEmpty ? '–' : number;
   }
 
   DateTime _dateOnly(DateTime date) =>
@@ -769,75 +792,57 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     }
   }
 
-  /// Images still not encrypted (only the selected ones while selecting).
+  /// Only device images can need encryption.
   List<File> get _encryptTargets {
     final base = _isSelecting ? _selectedFiles : _receipts;
     return base
-        .where((f) => !_encrypted.contains(ReceiptTotals.nameOf(f)))
+        .where(
+          (f) =>
+              DeviceImages.isDevice(f) &&
+              !_encrypted.contains(ReceiptTotals.nameOf(f)),
+        )
         .toList();
   }
 
-  /// Encrypts every new, not-yet-encrypted gallery image automatically.
-  /// Runs silently with the saved key; never asks for the pattern.
+  /// Encrypts today's device images and removes today's app image copies.
   Future<void> _autoEncryptNew() async {
     if (_autoBusy || !mounted) return;
-
-    final prefs = await SharedPreferences.getInstance();
-    final enabled = prefs.getBool('auto_encrypt_enabled') ?? true;
-    if (!enabled) return;
-
-    final plain = await Vault.plainNames();
-    final targets =
-        _receipts.where((f) {
-          final n = ReceiptTotals.nameOf(f);
-          return DeviceImages.isDevice(f) &&
-              !_encrypted.contains(n) &&
-              !plain.contains(n) &&
-              !_autoSkipped.contains(f.path);
-        }).toList();
-    if (targets.isEmpty) return;
-
     _autoBusy = true;
     try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!(prefs.getBool('auto_encrypt_enabled') ?? true)) return;
+
+      await Vault.removeTodayTwins([..._receipts, ..._trash]);
+
       final key = await VaultBackup.cachedKey();
       if (key == null) {
         if (!_keyHintShown) {
           _keyHintShown = true;
-          _showSnack(
-            'Auto encrypt needs a pattern. Tap the lock icon once to create it.',
-          );
+          _showSnack('Tap the lock icon once to create your pattern.');
         }
         return;
       }
 
-      // Only images with a safe encrypted backup get removed from the gallery.
+      final plain = await Vault.plainNames();
+      final today = _dateOnly(DateTime.now());
+      final targets =
+          _receipts.where((f) {
+            final n = ReceiptTotals.nameOf(f);
+            return DeviceImages.isDevice(f) &&
+                _dateOnly(f.lastModifiedSync()) == today &&
+                !_encrypted.contains(n) &&
+                !plain.contains(n) &&
+                !_autoSkipped.contains(f.path);
+          }).toList();
+      if (targets.isEmpty) return;
+
       final safe = <File>[];
       for (final f in targets) {
-        final n = ReceiptTotals.nameOf(f);
-        if (await VaultBackup.backup(
-          f,
-          key,
-          total: _totals[n],
-          number: _numbers[n],
-        )) {
-          safe.add(f);
-        }
-      }
-      if (safe.isEmpty) {
-        _autoSkipped.addAll(targets.map((f) => f.path));
-        _showSnack(
-          'Auto encrypt failed: could not save the backup. '
-          'Check "All files access" for this app.',
-        );
-        return;
+        if (await VaultBackup.backup(f, key)) safe.add(f);
       }
 
-      final res = await Vault.encryptFiles(
-        safe,
-      ); // Android may show its confirm dialog
+      final res = await Vault.encryptFiles(safe);
       final after = await Vault.names();
-
-      // Not encrypted (user declined / failed): don't retry until the app restarts.
       for (final f in targets) {
         if (!after.contains(ReceiptTotals.nameOf(f))) _autoSkipped.add(f.path);
       }
@@ -857,10 +862,14 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   Future<void> _encrypt() async {
     final files = _encryptTargets;
     if (files.isEmpty) {
+      final key = await VaultBackup.ensureKey(context);
+      if (key == null || !mounted) return;
+      await VaultBackup.restoreAll(key);
+      await _reloadSaved();
+      await _loadTrash();
       _showSnack('All images are already encrypted.');
       return;
     }
-
     final ok = await _confirm(
       title: 'Encrypt?',
       message:
@@ -929,7 +938,11 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   Future<void> _decrypt() async {
     final files =
         _selectedFiles
-            .where((f) => _encrypted.contains(ReceiptTotals.nameOf(f)))
+            .where(
+              (f) =>
+                  DeviceImages.isDevice(f) &&
+                  _encrypted.contains(ReceiptTotals.nameOf(f)),
+            )
             .toList();
     if (files.isEmpty) {
       _showSnack('Select encrypted images to decrypt.');
@@ -1426,7 +1439,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   @override
   Widget build(BuildContext context) {
     final groups = _groupReceipts();
-
+    _positions = _mergedPositions();
     final orderedTitles = <String>[];
     if (groups.containsKey('Today')) orderedTitles.add('Today');
     if (groups.containsKey('Yesterday')) orderedTitles.add('Yesterday');

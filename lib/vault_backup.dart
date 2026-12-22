@@ -61,7 +61,25 @@ class VaultBackup {
     if (ok) _prepare();
     return ok;
   }
+  /// App images are always encrypted: mark them and back them up.
+  static Future<void> secureAppImages(List<File> files) async {
+    final app = files.where((f) => !DeviceImages.isDevice(f)).toList();
+    if (app.isEmpty) return;
 
+    await Vault.markAll(app.map(_nameOf));
+
+    final key = await _cached();
+    if (key == null) return;
+
+    final totals = await ReceiptTotals.loadAll();
+    final numbers = await ReceiptNumbers.loadAll();
+
+    for (final f in app) {
+      final name = _nameOf(f);
+      if (File('${dir.path}/$name.enc').existsSync()) continue;
+      await backup(f, key, total: totals[name], number: numbers[name]);
+    }
+  }
   static Future<bool> _grant() async {
     if (await Permission.manageExternalStorage.isGranted ||
         await Permission.storage.isGranted) {

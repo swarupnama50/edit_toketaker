@@ -19,6 +19,34 @@ class Vault {
     return (prefs.getStringList(_key) ?? <String>[]).toSet();
   }
 
+  static final Set<String> _twinSkipped = {};
+
+  /// Removes today's gallery copies of app images (no second encrypted copy).
+  static Future<void> removeTodayTwins(List<File> files) async {
+    final now = DateTime.now();
+    final today =
+        files.where((f) {
+          final m = f.lastModifiedSync();
+          return m.year == now.year &&
+              m.month == now.month &&
+              m.day == now.day &&
+              !_twinSkipped.contains(_nameOf(f));
+        }).toList();
+
+    final twins = await _galleryTwins(today);
+    if (twins.isEmpty) return;
+
+    final deleted =
+        (await PhotoManager.editor.deleteWithIds(
+          twins.values.map((a) => a.id).toList(),
+        )).toSet();
+
+    // If you decline, don't ask again until the app restarts.
+    for (final e in twins.entries) {
+      if (!deleted.contains(e.value.id)) _twinSkipped.add(e.key);
+    }
+  }
+
   static Future<void> _write(Set<String> s) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_key, s.toList());

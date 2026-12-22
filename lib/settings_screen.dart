@@ -25,7 +25,21 @@ class SettingsKeys {
   static const bool autoEncryptDefault = true;
   static const String valueSizeLevel = 'value_size_level';
   static const bool clearAfterSaveDefault = false;
+  static const String discountEnabled = 'discount_enabled';
+  static const String discountPercent = 'discount_percent';
+  static const double discountDefaultPercent = 5;
 
+  // 0 means discount is off.
+  static double activeDiscount(SharedPreferences prefs) {
+    if (!(prefs.getBool(discountEnabled) ?? false)) return 0;
+    return prefs.getDouble(discountPercent) ?? discountDefaultPercent;
+  }
+
+  static int afterDiscount(int total, double percent) =>
+      total - (total * percent / 100).round();
+
+  static String percentText(double p) =>
+      p == p.roundToDouble() ? p.toInt().toString() : p.toString();
   // TR mode is switched off automatically at 7:00 PM.
   static const int autoTrEndMinutes = 19 * 60;
 }
@@ -72,6 +86,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _clearAfterSave = SettingsKeys.clearAfterSaveDefault;
   bool _talkback = SettingsKeys.keyboardTalkbackDefault;
   int _valueSize = 0; // 0 = default, +1 bigger, -1 smaller
+  bool _discountOn = false;
+  final TextEditingController _discountController = TextEditingController();
 
   static const _saveChoices = [
     _Choice(
@@ -85,12 +101,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'App Gallery only',
       'Only in the app gallery',
       Icons.phone_android,
-    ),
-    _Choice(
-      1,
-      'Device Gallery only',
-      'Only in your phone gallery',
-      Icons.photo_library_outlined,
     ),
   ];
 
@@ -144,6 +154,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void dispose() {
     _numberController.dispose();
     _resetController.dispose();
+    _discountController.dispose();
     super.dispose();
   }
 
@@ -171,7 +182,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     setState(() {
       _prefs = prefs;
-      _saveDestination = destination;
+      _saveDestination = destination == 2 ? 2 : 0;
       _shareMode = prefs.getInt(ShareHelper.modeKey) ?? ShareHelper.defaultMode;
       _shareWithCaption =
           prefs.getBool(ShareHelper.captionKey) ?? ShareHelper.defaultCaption;
@@ -202,6 +213,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _clearAfterSave =
           prefs.getBool(SettingsKeys.clearAfterSave) ??
           SettingsKeys.clearAfterSaveDefault;
+      _discountOn = prefs.getBool(SettingsKeys.discountEnabled) ?? false;
+      _discountController.text = SettingsKeys.percentText(
+        prefs.getDouble(SettingsKeys.discountPercent) ??
+            SettingsKeys.discountDefaultPercent,
+      );
     });
   }
 
@@ -279,7 +295,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required IconData icon,
     required String title,
     required String value,
-    required VoidCallback onTap,
+    required VoidCallback? onTap,
     bool highlightValue = false,
     String? extraValue,
     bool highlightExtra = false,
@@ -318,6 +334,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ),
       trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+      enabled: onTap != null,
       onTap: onTap,
     );
   }
@@ -700,8 +717,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         _valueTile(
                           icon: Icons.image_outlined,
                           title: 'Save image to',
-                          value: _labelFor(_saveChoices, _saveDestination),
-                          onTap: _pickSaveDestination,
+                          value:
+                              _autoEncrypt
+                                  ? 'App Gallery only (auto encrypt is on)'
+                                  : _labelFor(_saveChoices, _saveDestination),
+                          onTap: _autoEncrypt ? null : _pickSaveDestination,
                         ),
                         _switchTile(
                           icon: Icons.cleaning_services_outlined,
@@ -727,9 +747,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           icon: Icons.enhanced_encryption_outlined,
                           title: 'Auto encrypt',
                           subtitle:
-                              'Automatically encrypt new phone gallery images '
-                              'and remove them from the gallery. '
-                              'You can still encrypt manually.',
+                              'Encrypt today\'s screenshots and downloads and '
+                              'remove them from the gallery. App images are '
+                              'always encrypted.',
                           value: _autoEncrypt,
                           onChanged: (value) async {
                             setState(() => _autoEncrypt = value);
@@ -739,6 +759,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             );
                           },
                         ),
+                      ],
+                    ),
+                    _card(
+                      icon: Icons.percent,
+                      title: 'Discount',
+                      children: [
+                        _switchTile(
+                          icon: Icons.local_offer_outlined,
+                          title: 'Discount',
+                          subtitle:
+                              'Show the discounted total on the first screen and image.',
+                          value: _discountOn,
+                          onChanged: (value) async {
+                            setState(() => _discountOn = value);
+                            await _prefs.setBool(
+                              SettingsKeys.discountEnabled,
+                              value,
+                            );
+                          },
+                        ),
+                        if (_discountOn)
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: TextField(
+                              controller: _discountController,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              inputFormatters: [
+                                TextInputFormatter.withFunction(
+                                  (oldV, newV) =>
+                                      RegExp(
+                                            r'^(100|\d{0,2}(\.\d{0,2})?)$',
+                                          ).hasMatch(newV.text)
+                                          ? newV
+                                          : oldV,
+                                ),
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'Enter discount percentage',
+                                suffixText: '%',
+                                helperText: 'Empty or 0 uses 5%',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              onChanged: (text) async {
+                                final p = double.tryParse(text) ?? 0;
+                                await _prefs.setDouble(
+                                  SettingsKeys.discountPercent,
+                                  p > 0
+                                      ? p
+                                      : SettingsKeys.discountDefaultPercent,
+                                );
+                              },
+                            ),
+                          ),
                       ],
                     ),
                     // ---------- TR MODE ----------

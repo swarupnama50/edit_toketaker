@@ -12,7 +12,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:token_taker/receipttotal_calculate_sharehelper.dart';
 import 'package:token_taker/saved_tokens.dart';
-import 'package:open_filex/open_filex.dart';
+import 'package:token_taker/vault_backup.dart';
+import 'package:token_taker/settings_screen.dart';
 
 /// Everything needed to save a token as an image. Used by FirstScreen.
 class TokenSaver {
@@ -178,12 +179,12 @@ class TokenSaver {
   // }
 
   // 0 = app only, 1 = device gallery only, 2 = both
-  static Future<int> _loadSaveDestination() async {
+  static Future<bool> _saveToGalleryToo() async {
     final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool('auto_encrypt_enabled') ?? true) return false;
     final saved = prefs.getInt(_saveDestinationKey);
-    if (saved != null && saved >= 0 && saved <= 2) return saved;
-    final legacy = prefs.getBool(_saveToDeviceGalleryKey) ?? true;
-    return legacy ? 2 : 0;
+    if (saved != null) return saved == 2;
+    return prefs.getBool(_saveToDeviceGalleryKey) ?? true;
   }
 
   // ---------- CAPTURE ----------
@@ -315,6 +316,7 @@ class TokenSaver {
         background: Colors.white,
         time: DateTime.now(),
         textScaler: TextScaler.noScaling,
+        discountPercent: SettingsKeys.activeDiscount(prefs),
       );
 
       final shot = await _capture(context, receipt);
@@ -333,13 +335,8 @@ class TokenSaver {
           '${two(now.day)}-${two(now.month)}-${two(now.year % 100)}_'
           '${two(hour12)}-${two(now.minute)}-${two(now.second)}_$period.jpg';
 
-      final destination = await _loadSaveDestination();
-      final saveToApp = destination != 1;
-      final saveToGallery = destination != 0;
-
-      final targetDir =
-          saveToApp ? directory : Directory.systemTemp; // temp for gallery-only
-      final file = File('${targetDir.path}/$fileName');
+      final saveToGallery = await _saveToGalleryToo();
+      final file = File('${directory.path}/$fileName');
       await file.writeAsBytes(jpgBytes, flush: true);
 
       if (!await file.exists() || await file.length() == 0) {
@@ -347,83 +344,28 @@ class TokenSaver {
         return false;
       }
 
-      var savedInApp = false;
-      var savedInGallery = false;
-      String? galleryError;
+      await ReceiptNumbers.save(fileName, receiptNo, isTRMode);
+      await ReceiptTotals.save(fileName, total(data, isTRMode));
+      await _commitReceiptNo(receiptNo, isTRMode);
+      await VaultBackup.secureAppImages([file]);
 
-      if (saveToApp) {
-        await ReceiptNumbers.save(fileName, receiptNo, isTRMode);
-        await ReceiptTotals.save(fileName, total(data, isTRMode));
-        savedInApp = true;
-      }
-
+      var message = 'Image saved in the app.';
       if (saveToGallery) {
         try {
           var hasAccess = await Gal.hasPermission();
           if (!hasAccess) hasAccess = await Gal.requestPermission();
-
-          if (!hasAccess) {
-            galleryError = 'Gallery permission was denied.';
-          } else {
+          if (hasAccess) {
             await Gal.putImage(file.path, album: 'Token Taker');
-            savedInGallery = true;
+            message = 'Image saved in the app and device Gallery.';
+          } else {
+            message = 'Image saved in the app. Gallery permission was denied.';
           }
-        } on GalException catch (e) {
-          galleryError = e.type.message;
         } catch (e) {
-          galleryError = '$e';
+          message = 'Image saved in the app. Gallery: $e';
         }
       }
 
-      // Gallery-only: keep the temp copy so View can open it.
-      // Delete it only if the gallery save failed.
-      if (!saveToApp && !savedInGallery) {
-        try {
-          if (await file.exists()) await file.delete();
-        } catch (_) {}
-      }
-
-      if (!savedInApp && !savedInGallery) {
-        notify('Could not save image. ${galleryError ?? ''}'.trim());
-        return false;
-      }
-
-      await _commitReceiptNo(receiptNo, isTRMode);
-      // await _commitColorIndex(colorIndex);
-
-      final VoidCallback onView =
-          savedInApp
-              ? () => _viewSaved(context, file)
-              : () async {
-                try {
-                  final result = await OpenFilex.open(
-                    file.path,
-                    type: 'image/jpeg',
-                  );
-                  // If it could not open (e.g. cache was cleared),
-                  // open the gallery app instead.
-                  if (result.type != ResultType.done) {
-                    await Gal.open();
-                  }
-                } catch (_) {
-                  try {
-                    await Gal.open();
-                  } catch (_) {}
-                }
-              };
-
-      if (savedInApp && savedInGallery) {
-        notify('Image saved in the app and device Gallery.', onView: onView);
-      } else if (savedInApp) {
-        notify(
-          galleryError == null
-              ? 'Image saved in the app.'
-              : 'Image saved in the app. Gallery: $galleryError',
-          onView: onView,
-        );
-      } else {
-        notify('Image saved in the device Gallery.', onView: onView);
-      }
+      notify(message, onView: () => _viewSaved(context, file));
       return true;
     } catch (e) {
       notify('Could not save Image: $e');
@@ -567,9 +509,11 @@ class _ReceiptView extends StatelessWidget {
   final DateTime time;
   final TextScaler textScaler;
   final int valueSizeLevel; // 0 = default, +1 bigger, -1 smaller
+  final double discountPercent; // 0 = discount off
 
   const _ReceiptView({
     this.valueSizeLevel = 0,
+    this.discountPercent = 0,
     required this.data,
     required this.name,
     required this.isTR,
@@ -750,6 +694,22 @@ class _ReceiptView extends StatelessWidget {
     );
   }
 
+  // Label on the left, amount on the right.
+  Widget _amountLine(String label, String amount, {bool big = false}) {
+    final style = TextStyle(
+      fontSize: big ? 20 : 13,
+      fontWeight: big ? FontWeight.bold : FontWeight.w500,
+      color: Colors.black,
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [Text(label, style: style), Text(amount, style: style)],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final totalAmount = TokenSaver.total(data, isTR);
@@ -864,25 +824,35 @@ class _ReceiptView extends StatelessWidget {
                 const SizedBox(height: 6),
                 Padding(
                   padding: EdgeInsets.only(
+                    left: nameLeft,
                     right: totalRightPad < 0 ? 0 : totalRightPad,
                   ),
-                  child: Text.rich(
-                    TextSpan(
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
+                  child: Column(
+                    children: [
+                      const Divider(
+                        height: 8,
+                        thickness: 1,
                         color: Colors.black,
                       ),
-                      children: [
-                        const TextSpan(text: 'Total '),
-                        const TextSpan(
-                          text: '₹\u2009',
-                          style: TextStyle(fontSize: 14),
+                      if (discountPercent > 0) ...[
+                        _amountLine('Total', '₹$totalAmount'),
+                        _amountLine(
+                          'Discount (${SettingsKeys.percentText(discountPercent)}%)',
+                          '−₹${totalAmount - SettingsKeys.afterDiscount(totalAmount, discountPercent)}',
                         ),
-                        TextSpan(text: '$totalAmount'),
-                      ],
-                    ),
-                    textAlign: TextAlign.right,
+                        const Divider(
+                          height: 8,
+                          thickness: 0.6,
+                          color: Color(0xFF999999),
+                        ),
+                        _amountLine(
+                          'Net Total',
+                          '₹${SettingsKeys.afterDiscount(totalAmount, discountPercent)}',
+                          big: true,
+                        ),
+                      ] else
+                        _amountLine('Total', '₹$totalAmount', big: true),
+                    ],
                   ),
                 ),
               ],
