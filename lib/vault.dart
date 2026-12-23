@@ -237,8 +237,7 @@ class Vault {
       }
     }
 
-    names.addAll(done);
-    await _write(names);
+    await markAll(done); // reads the latest list before saving
     return (done: done.length, failed: failed);
   }
 }

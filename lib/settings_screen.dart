@@ -26,8 +26,14 @@ class SettingsKeys {
   static const String valueSizeLevel = 'value_size_level';
   static const bool clearAfterSaveDefault = false;
   static const String discountEnabled = 'discount_enabled';
+  static const String autoSaveDraft = 'auto_save_draft';
   static const String discountPercent = 'discount_percent';
   static const double discountDefaultPercent = 5;
+  static const String discountMinTotal = 'discount_min_total';
+
+  // Discount for this total. 0 if off or the total is below the limit.
+  static double discountFor(SharedPreferences prefs, int total) =>
+      total < (prefs.getInt(discountMinTotal) ?? 0) ? 0 : activeDiscount(prefs);
 
   // 0 means discount is off.
   static double activeDiscount(SharedPreferences prefs) {
@@ -87,7 +93,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _talkback = SettingsKeys.keyboardTalkbackDefault;
   int _valueSize = 0; // 0 = default, +1 bigger, -1 smaller
   bool _discountOn = false;
+  bool _autoSaveDraft = true;
   final TextEditingController _discountController = TextEditingController();
+  final TextEditingController _minTotalController = TextEditingController();
 
   static const _saveChoices = [
     _Choice(
@@ -136,6 +144,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   );
   String? _printerName;
   int _printShift = ThermalPrinterService.defaultShiftDots;
+  bool _lengthOn = false;
+  int _lengthMm = ThermalPrinterService.defaultLengthMm;
 
   final TextEditingController _numberController = TextEditingController();
   String _savedNumber = '';
@@ -155,6 +165,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _numberController.dispose();
     _resetController.dispose();
     _discountController.dispose();
+    _minTotalController.dispose();
     super.dispose();
   }
 
@@ -178,6 +189,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       printer = (await ThermalPrinterService.loadConfig())?.name;
     }
     final shift = await ThermalPrinterService.loadShift();
+    final lengthOn = await ThermalPrinterService.loadLengthOn();
+    final lengthMm = await ThermalPrinterService.loadLengthMm();
     if (!mounted) return;
 
     setState(() {
@@ -203,6 +216,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
       _printerName = printer;
       _printShift = shift;
+      _lengthOn = lengthOn;
+      _lengthMm = lengthMm;
       _valueSize = (prefs.getInt(SettingsKeys.valueSizeLevel) ?? 0).clamp(
         -3,
         3,
@@ -214,6 +229,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           prefs.getBool(SettingsKeys.clearAfterSave) ??
           SettingsKeys.clearAfterSaveDefault;
       _discountOn = prefs.getBool(SettingsKeys.discountEnabled) ?? false;
+      _autoSaveDraft = prefs.getBool(SettingsKeys.autoSaveDraft) ?? true;
+      final minTotal = prefs.getInt(SettingsKeys.discountMinTotal) ?? 0;
+      _minTotalController.text = minTotal > 0 ? '$minTotal' : '';
       _discountController.text = SettingsKeys.percentText(
         prefs.getDouble(SettingsKeys.discountPercent) ??
             SettingsKeys.discountDefaultPercent,
@@ -586,6 +604,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Future<void> _saveDiscount() async {
+    final p = double.tryParse(_discountController.text) ?? 0;
+    final value = p > 0 ? p : SettingsKeys.discountDefaultPercent;
+    await _prefs.setDouble(SettingsKeys.discountPercent, value);
+    await _prefs.setInt(
+      SettingsKeys.discountMinTotal,
+      int.tryParse(_minTotalController.text) ?? 0,
+    );
+    if (!mounted) return;
+
+    FocusScope.of(context).unfocus(); // close the keyboard
+    _discountController.text = SettingsKeys.percentText(value);
+    widget.showMessage('Discount ${SettingsKeys.percentText(value)}% saved');
+  }
+
   Future<void> _changeValueSize(int delta) async {
     final next = (_valueSize + delta).clamp(-3, 3);
     setState(() => _valueSize = next);
@@ -781,41 +814,88 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                         if (_discountOn)
                           Padding(
-                            padding: const EdgeInsets.all(16),
+                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                             child: TextField(
-                              controller: _discountController,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
+                              controller: _minTotalController,
+                              keyboardType: TextInputType.number,
                               inputFormatters: [
-                                TextInputFormatter.withFunction(
-                                  (oldV, newV) =>
-                                      RegExp(
-                                            r'^(100|\d{0,2}(\.\d{0,2})?)$',
-                                          ).hasMatch(newV.text)
-                                          ? newV
-                                          : oldV,
-                                ),
+                                FilteringTextInputFormatter.digitsOnly,
+                                LengthLimitingTextInputFormatter(7),
                               ],
                               decoration: const InputDecoration(
-                                labelText: 'Enter discount percentage',
-                                suffixText: '%',
-                                helperText: 'Empty or 0 uses 5%',
+                                labelText: 'Minimum total for discount',
+                                prefixText: '₹ ',
+                                helperText:
+                                    'No discount below this. Tap Save below.',
                                 border: OutlineInputBorder(),
                                 isDense: true,
                               ),
-                              onChanged: (text) async {
-                                final p = double.tryParse(text) ?? 0;
-                                await _prefs.setDouble(
-                                  SettingsKeys.discountPercent,
-                                  p > 0
-                                      ? p
-                                      : SettingsKeys.discountDefaultPercent,
-                                );
-                              },
+                              onSubmitted: (_) => _saveDiscount(),
                             ),
                           ),
+                        if (_discountOn)
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _discountController,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                          decimal: true,
+                                        ),
+                                    inputFormatters: [
+                                      TextInputFormatter.withFunction(
+                                        (oldV, newV) =>
+                                            RegExp(
+                                                  r'^(100|\d{0,2}(\.\d{0,2})?)$',
+                                                ).hasMatch(newV.text)
+                                                ? newV
+                                                : oldV,
+                                      ),
+                                    ],
+                                    decoration: const InputDecoration(
+                                      labelText: 'Enter discount percentage',
+                                      suffixText: '%',
+                                      helperText: 'Empty or 0 uses 5%',
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
+                                    onSubmitted: (_) => _saveDiscount(),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                FilledButton(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: _primaryColor,
+                                  ),
+                                  onPressed: _saveDiscount,
+                                  child: const Text('Save'),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                    _card(
+                      icon: Icons.drafts_outlined,
+                      title: 'Drafts',
+                      children: [
+                        _switchTile(
+                          icon: Icons.history,
+                          title: 'Auto save draft',
+                          subtitle: 'Keep a draft of every saved token image.',
+                          value: _autoSaveDraft,
+                          onChanged: (value) async {
+                            setState(() => _autoSaveDraft = value);
+                            await _prefs.setBool(
+                              SettingsKeys.autoSaveDraft,
+                              value,
+                            );
+                          },
+                        ),
                       ],
                     ),
                     // ---------- TR MODE ----------
@@ -1158,6 +1238,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 ),
                               ],
                             ),
+                          ),
+                          Column(
+                            children: [
+                              _switchTile(
+                                icon: Icons.straighten,
+                                title: 'Fixed print length',
+                                subtitle:
+                                    'Make short prints longer so they are easy to tear.',
+                                value: _lengthOn,
+                                onChanged: (value) async {
+                                  setState(() => _lengthOn = value);
+                                  await ThermalPrinterService.saveLengthOn(
+                                    value,
+                                  );
+                                },
+                              ),
+                              if (_lengthOn) ...[
+                                Text(
+                                  _lengthMm == 0
+                                      ? 'Default'
+                                      : '${(_lengthMm / 10).toStringAsFixed(1)} cm',
+                                  style: const TextStyle(
+                                    color: _primaryColor,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Slider(
+                                  value: _lengthMm.toDouble(),
+                                  min: 0,
+                                  max:
+                                      ThermalPrinterService.maxLengthMm
+                                          .toDouble(),
+                                  divisions: 14, // 0.5 cm steps
+                                  activeColor: _primaryColor,
+                                  onChanged:
+                                      (v) =>
+                                          setState(() => _lengthMm = v.round()),
+                                  onChangeEnd:
+                                      (v) => ThermalPrinterService.saveLengthMm(
+                                        v.round(),
+                                      ),
+                                ),
+                              ],
+                            ],
                           ),
                         ],
                       ),

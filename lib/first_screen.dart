@@ -625,6 +625,12 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
   final DraftManager _draftManager = DraftManager();
 
+  // What was on screen when an auto draft was opened.
+  String? _loadedAutoState;
+
+  String _draftState() =>
+      jsonEncode([nameController.text.trim(), isTRMode, _currentRows()]);
+
   // Non-empty rows, used when saving a draft.
   List<Map<String, String>> _currentRows() {
     final rows = <Map<String, String>>[];
@@ -652,6 +658,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
   int _todayReceiptCount = 0;
   double _discountPercent = 0;
+  int _discountMinTotal = 0;
 
   Future<void> _copyTokenData() async {
     final lines = <String>[];
@@ -736,98 +743,105 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     }
   }
 
-  void showAppMenu() {
-    showMenu<String>(
-      context: context,
-      position: const RelativeRect.fromLTRB(0, 80, 0, 0),
-      items: [
-        PopupMenuItem(
-          value: 'new_token',
-          child: Row(
-            children: [
-              Icon(Icons.note_add_outlined),
-              SizedBox(width: 12),
-              Text('Save to Draft'),
-            ],
-          ),
-        ),
-        // <- no const
-        PopupMenuItem(
-          value: 'drafts',
-          child: Row(
-            children: [
-              Icon(Icons.drafts_outlined),
-              SizedBox(width: 12),
-              Text('Drafts'),
-            ],
-          ),
-        ),
+  Future<void> _toggleMode() async {
+    final newMode = !isTRMode;
 
-        PopupMenuItem(
-          value: 'copy',
-          child: Row(
-            children: [Icon(Icons.copy), SizedBox(width: 12), Text('Copy')],
-          ),
-        ),
-        PopupMenuItem(
-          value: 'values',
-          child: Row(
-            children: [
-              Icon(Icons.calculate_outlined),
-              SizedBox(width: 12),
-              Text('Values'),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: 'payment',
-          child: Row(
-            children: [
-              Icon(Icons.payment_outlined),
-              SizedBox(width: 12),
-              Text('Payment'),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: 'settings',
-          child: Row(
-            children: [
-              Icon(Icons.settings_outlined),
-              SizedBox(width: 12),
-              Text('Settings'),
-            ],
-          ),
-        ),
-      ],
-    ).then((value) {
-      if (value == null || !mounted) return;
-
-      switch (value) {
-        case 'new_token':
-          _createNewToken();
-          break;
-        case 'drafts':
-          _openDraftsList();
-          break;
-
-        case 'copy':
-          _copyTokenData();
-          break;
-        case 'values':
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (context) => const ValuesScreen()),
-          );
-          break;
-        case 'payment':
-          PaymentDialog.show(context);
-          break;
-        case 'settings':
-          showSettingsDialog();
-          break;
+    setState(() {
+      if (newMode) {
+        _convertAmountsForTRMode();
+      } else {
+        _convertAmountsForFRSRMode();
       }
+      isTRMode = newMode;
     });
+    _resetHistory();
+    await _saveMode(newMode);
+    _scheduleWorkingSave();
+  }
+
+  Widget _menuItem(IconData icon, String label, VoidCallback onTap) {
+    return ListTile(
+      dense: true,
+      leading: Icon(icon),
+      title: Text(label, style: const TextStyle(fontSize: 15)),
+      onTap: onTap,
+    );
+  }
+
+  // Stays open until the user taps outside it (or presses Back).
+  void showAppMenu() {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black12,
+      builder:
+          (_) => StatefulBuilder(
+            builder:
+                (context, setMenuState) => SafeArea(
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 44, 8, 8),
+                      child: Material(
+                        elevation: 8,
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        clipBehavior: Clip.antiAlias,
+                        child: SizedBox(
+                          width: 220,
+                          child: SingleChildScrollView(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _menuItem(
+                                  Icons.note_add_outlined,
+                                  'Save to Draft',
+                                  _createNewToken,
+                                ),
+                                _menuItem(
+                                  Icons.drafts_outlined,
+                                  'Drafts',
+                                  _openDraftsList,
+                                ),
+                                _menuItem(Icons.copy, 'Copy', _copyTokenData),
+                                _menuItem(
+                                  Icons.calculate_outlined,
+                                  'Values',
+                                  () => Navigator.push(
+                                    this.context,
+                                    MaterialPageRoute(
+                                      builder: (_) => const ValuesScreen(),
+                                    ),
+                                  ),
+                                ),
+                                _menuItem(
+                                  Icons.payment_outlined,
+                                  'Payment',
+                                  () => PaymentDialog.show(this.context),
+                                ),
+                                _menuItem(
+                                  Icons.settings_outlined,
+                                  'Settings',
+                                  showSettingsDialog,
+                                ),
+                                const Divider(height: 1),
+                                _menuItem(
+                                  Icons.swap_horiz,
+                                  isTRMode ? 'Mode: TR' : 'Mode: FR, SR',
+                                  () {
+                                    _toggleMode();
+                                    setMenuState(() {}); // update the label
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+          ),
+    );
   }
 
   Future<void> showSettingsDialog() async {
@@ -853,7 +867,10 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     );
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
-    setState(() => _discountPercent = SettingsKeys.activeDiscount(prefs));
+    setState(() {
+      _discountPercent = SettingsKeys.activeDiscount(prefs);
+      _discountMinTotal = prefs.getInt(SettingsKeys.discountMinTotal) ?? 0;
+    });
   }
 
   Future<void> _refreshDrafts() async {
@@ -1203,8 +1220,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       return;
     }
 
-    // Save the current token before switching to another draft.
-    if (_hasCurrentData()) {
+    // Save the current token before switching to another draft,
+    // but don't copy an unchanged auto draft into Manual.
+    if (_hasCurrentData() && _draftState() != _loadedAutoState) {
       await _saveCurrentDraft();
     }
 
@@ -1255,6 +1273,13 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     });
     _resetHistory();
 
+    if (draft['auto'] == true) {
+      _draftManager.activeDraftId = null;
+      _loadedAutoState = _draftState();
+    } else {
+      _loadedAutoState = null;
+    }
+
     await _saveMode(isTRMode);
     _scheduleWorkingSave();
   }
@@ -1302,6 +1327,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         prefs.getBool(SettingsKeys.keyboardTalkback) ??
         SettingsKeys.keyboardTalkbackDefault;
     _discountPercent = SettingsKeys.activeDiscount(prefs);
+    _discountMinTotal = prefs.getInt(SettingsKeys.discountMinTotal) ?? 0;
     if (!mounted) return;
 
     await _restoreWorkingState(savedMode);
@@ -2433,6 +2459,11 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     _saving = true;
     amountRevision.value++;
 
+    // Copy now, before the screen can change.
+    final draftName = nameController.text.trim();
+    final draftTR = isTRMode;
+    final draftRows = _currentRows();
+
     var saved = false;
     try {
       saved = await TokenSaver.save(
@@ -2462,7 +2493,17 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
     if (!mounted) return;
     await _loadTodayReceiptCount();
-    if (saved) await _clearAfterSave();
+    if (saved) {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(SettingsKeys.autoSaveDraft) ?? true) {
+        await _draftManager.addAuto(
+          name: draftName,
+          isTRMode: draftTR,
+          rows: draftRows,
+        );
+      }
+      await _clearAfterSave();
+    }
   }
 
   // ================= UI =================
@@ -2706,7 +2747,8 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                 return Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (_discountPercent > 0)
+                    if (_discountPercent > 0 &&
+                        getTotalAmount() >= _discountMinTotal)
                       SizedBox(
                         width: 62,
                         child: FittedBox(
@@ -2765,45 +2807,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                   ],
                 );
               },
-            ),
-            Padding(
-              padding: const EdgeInsets.only(right: 10),
-              child: OutlinedButton(
-                onPressed: () async {
-                  final newMode = !isTRMode;
-
-                  setState(() {
-                    if (newMode) {
-                      _convertAmountsForTRMode();
-                    } else {
-                      _convertAmountsForFRSRMode();
-                    }
-                    isTRMode = newMode;
-                  });
-                  _resetHistory();
-                  await _saveMode(newMode);
-                  _scheduleWorkingSave();
-                },
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: _primaryColor,
-                  backgroundColor: const Color(0xFFF1F6FD),
-                  side: const BorderSide(color: Color(0xFFD5E4F8)),
-                  minimumSize: const Size(0, 30), // was default 40+
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  visualDensity: VisualDensity.compact,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                ),
-                child: Text(
-                  isTRMode ? 'TR' : 'FR, SR',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
             ),
           ],
         ),

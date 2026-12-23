@@ -40,6 +40,46 @@ class ThermalPrinterService {
     await prefs.setInt(_shiftKey, dots.clamp(-maxShiftDots, maxShiftDots));
   }
 
+  // ---------- MINIMUM PRINT LENGTH ----------
+
+  static const String _lengthOnKey = 'print_min_length_on';
+  static const String _lengthMmKey = 'print_min_length_mm';
+  static const int maxLengthMm = 70; // 7 cm
+  static const int defaultLengthMm = 50; // used when first turned on
+
+  static const int _dotsPerMm = 8; // 203 dpi printer
+  static const int _feedDots = 90; // paper added by generator.feed(3)
+
+  static Future<bool> loadLengthOn() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_lengthOnKey) ?? false;
+  }
+
+  static Future<void> saveLengthOn(bool on) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_lengthOnKey, on);
+  }
+
+  static Future<int> loadLengthMm() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getInt(_lengthMmKey) ?? defaultLengthMm).clamp(
+      0,
+      maxLengthMm,
+    );
+  }
+
+  static Future<void> saveLengthMm(int mm) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_lengthMmKey, mm.clamp(0, maxLengthMm));
+  }
+
+  // Smallest image height to print. 0 = default length.
+  static Future<int> _minImageDots() async {
+    if (!await loadLengthOn()) return 0;
+    final dots = await loadLengthMm() * _dotsPerMm - _feedDots;
+    return math.max(0, dots);
+  }
+
   static const String _nameKey = 'bt_printer_name';
   static const String _addressKey = 'bt_printer_address';
 
@@ -191,7 +231,11 @@ class ThermalPrinterService {
 
   // ---------- PRINT ----------
 
-  static Future<Uint8List> _prepareImage(File file, int shift) async {
+  static Future<Uint8List> _prepareImage(
+    File file,
+    int shift,
+    int minDots,
+  ) async {
     final bytes = await file.readAsBytes();
     final isDevice = file.path.contains('device_images');
     final dx = isDevice ? 0 : shift;
@@ -222,7 +266,10 @@ class ThermalPrinterService {
 
       // White strip, same width as the paper. The picture is slid
       // left or right on it. Only blank margin is cut off.
-      final canvas = img.Image(width: 384, height: resized.height);
+      final canvas = img.Image(
+        width: 384,
+        height: math.max(resized.height, minDots),
+      );
       img.fill(canvas, color: img.ColorRgb8(255, 255, 255));
       img.compositeImage(canvas, resized, dstX: dx);
 
@@ -264,9 +311,10 @@ class ThermalPrinterService {
   static Future<void> printFiles(List<File> files, PrinterConfig config) async {
     // Prepare all images first, before connecting.
     final shift = await loadShift();
+    final minDots = await _minImageDots();
     final images = <img.Image>[];
     for (final f in files) {
-      final image = img.decodePng(await _prepareImage(f, shift));
+      final image = img.decodePng(await _prepareImage(f, shift, minDots));
       if (image == null) throw Exception('Could not read the image.');
       images.add(image);
     }

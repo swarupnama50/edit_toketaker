@@ -316,7 +316,7 @@ class TokenSaver {
         background: Colors.white,
         time: DateTime.now(),
         textScaler: TextScaler.noScaling,
-        discountPercent: SettingsKeys.activeDiscount(prefs),
+        discountPercent: SettingsKeys.discountFor(prefs, total(data, isTRMode)),
       );
 
       final shot = await _capture(context, receipt);

@@ -126,21 +126,26 @@ class DeviceImages {
         if (file != null) result.add(file);
       }
 
-      // Deleted from the phone meanwhile -> remove our copy too
-      // (but never an encrypted one, its gallery copy is meant to be gone).
-      for (final e in byId.entries) {
-        if (!liveIds.contains(e.key) && !encrypted.contains(_nameOf(e.value))) {
-          try {
-            await e.value.delete();
-          } catch (_) {}
-        }
-      }
-
-      // Encrypted images are no longer in the gallery, keep showing them.
+      // Not in the gallery any more. Keep it if it is encrypted or has an
+      // encrypted backup (encryption may still be finishing).
+      // Otherwise the user deleted it from the phone.
+      final encryptedNow = await Vault.names();
       final inResult = result.map((f) => f.path).toSet();
-      for (final f in keep) {
-        if (encrypted.contains(_nameOf(f)) && !inResult.contains(f.path)) {
-          result.add(f);
+
+      for (final e in byId.entries) {
+        final f = e.value;
+        final name = _nameOf(f);
+        final marked = encryptedNow.contains(name);
+
+        if (marked || File('${VaultBackup.dir.path}/$name.enc').existsSync()) {
+          if (!marked && !liveIds.contains(e.key)) {
+            await Vault.markAll([name]);
+          }
+          if (!inResult.contains(f.path)) result.add(f);
+        } else if (!liveIds.contains(e.key)) {
+          try {
+            await f.delete();
+          } catch (_) {}
         }
       }
 
