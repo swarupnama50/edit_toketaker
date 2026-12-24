@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:encrypt/encrypt.dart' as enc;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -82,14 +83,10 @@ class VaultBackup {
   }
 
   static Future<bool> _grant() async {
-    if (await Permission.manageExternalStorage.isGranted ||
-        await Permission.storage.isGranted) {
-      return true;
-    }
-    if ((await Permission.manageExternalStorage.request()).isGranted) {
-      return true;
-    }
-    return (await Permission.storage.request()).isGranted;
+    final sdk = (await DeviceInfoPlugin().androidInfo).version.sdkInt;
+    final p = sdk >= 30 ? Permission.manageExternalStorage : Permission.storage;
+    if (await p.isGranted) return true;
+    return (await p.request()).isGranted;
   }
 
   static Future<Uint8List?> _cached() async {
@@ -279,7 +276,10 @@ class VaultBackup {
       }
       pending[name] = e;
     }
-    if (pending.isEmpty) return 0;
+    if (pending.isEmpty) {
+      _failed = 0;
+      return 0;
+    }
 
     // Mark first, so sync does not delete them while restoring.
     await Vault.markAll(pending.keys);
@@ -347,31 +347,34 @@ class VaultBackup {
       onProgress?.call();
     }
 
+    _failed = pending.length - count;
     return count;
   }
 
+  static int _failed = 0;
+
   /// Runs after a fresh install until the restore has finished once.
+
   static Future<int> startupRestore(
     BuildContext context, {
     VoidCallback? onProgress,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(_doneKey) == true) return 0;
-    if (!await _access()) return 0;
-
     var key = await _cached();
-    if (key == null) {
-      if (!File('${dir.path}/salt.bin').existsSync()) {
-        await prefs.setBool(_doneKey, true); // nothing to restore
-        return 0;
-      }
-      if (!context.mounted) return 0;
-      key = await ensureKey(context);
-      if (key == null) return 0;
-    }
+    if (prefs.getBool(_doneKey) == true && key != null) return 0;
+    if (!await _access() || !context.mounted) return 0;
+
+    key ??= await ensureKey(context); // creates or asks for the pattern
+    if (key == null) return 0;
 
     final n = await restoreAll(key, onProgress: onProgress);
-    await prefs.setBool(_doneKey, true);
+    if (_failed == 0) await prefs.setBool(_doneKey, true);
+
+    // Back up anything saved before the pattern existed.
+    await secureAppImages([
+      ...await ReceiptStorage.listJpgs(await ReceiptStorage.receiptsDir()),
+      ...await ReceiptStorage.listJpgs(await ReceiptStorage.trashDir()),
+    ]);
     return n;
   }
 }
