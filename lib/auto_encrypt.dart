@@ -24,7 +24,7 @@ class AutoEncrypt {
   static Future<int> _run() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (!(prefs.getBool('auto_encrypt_enabled') ?? true)) return 0;
+      if (!(prefs.getBool('auto_encrypt_enabled') ?? false)) return 0;
 
       // No pattern yet: nothing can be backed up, so do nothing.
       final key = await VaultBackup.cachedKey();

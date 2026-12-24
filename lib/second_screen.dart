@@ -181,7 +181,7 @@ class TokenSaver {
   // 0 = app only, 1 = device gallery only, 2 = both
   static Future<bool> _saveToGalleryToo() async {
     final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool('auto_encrypt_enabled') ?? true) return false;
+    if (prefs.getBool('auto_encrypt_enabled') ?? false) return false;
     final saved = prefs.getInt(_saveDestinationKey);
     if (saved != null) return saved == 2;
     return prefs.getBool(_saveToDeviceGalleryKey) ?? true;

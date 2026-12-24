@@ -814,7 +814,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     _autoBusy = true;
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (!(prefs.getBool('auto_encrypt_enabled') ?? true)) return;
+      if (!(prefs.getBool('auto_encrypt_enabled') ?? false)) return;
 
       await Vault.removeTodayTwins([..._receipts, ..._trash]);
 
