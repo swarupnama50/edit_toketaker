@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-
+import 'package:token_taker/auto_encrypt.dart';
 import 'package:token_taker/saved_tokens.dart';
 import 'package:token_taker/second_screen.dart';
 import 'dart:io';
@@ -77,6 +77,15 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   String _todayKey() {
     final n = DateTime.now();
     return '${n.year}-${n.month}-${n.day}';
+  }
+
+  Future<void> _autoEncrypt() async {
+    final done = await AutoEncrypt.run();
+    // Show the message only if this screen is on top.
+    if (!mounted || done == 0) return;
+    if (ModalRoute.of(context)?.isCurrent ?? false) {
+      _showAppSnackBar('$done ${done == 1 ? 'image' : 'images'} encrypted.');
+    }
   }
 
   Future<void> _setModeAutomatically(bool tr, String message) async {
@@ -1024,8 +1033,8 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _checkAutoTrSchedule();
       _purgeExpiredDrafts();
+      _autoEncrypt();
     }
-
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
@@ -1316,6 +1325,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       _checkAutoTrSchedule();
       _purgeExpiredDrafts();
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _autoEncrypt());
   }
 
   Future<void> _loadMode() async {

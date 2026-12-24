@@ -11,6 +11,7 @@ import 'package:token_taker/device_images.dart';
 import 'package:token_taker/vault.dart';
 import 'package:token_taker/vault_backup.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:token_taker/auto_encrypt.dart';
 
 /// Smooth fade when opening the viewer.
 Route<T> _fadeRoute<T>(Widget page) {
@@ -166,8 +167,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   bool _inTrash = false;
   bool _autoBusy = false;
   bool _keyHintShown = false;
-  final Set<String> _autoSkipped =
-      {}; // failed/declined this session, don't retry in a loop
+
   final ScrollController _scroll = ScrollController();
   final GlobalKey _listKey = GlobalKey();
   final Map<String, GlobalKey> _cellKeys = {};
@@ -382,7 +382,11 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     );
     final device = await DeviceImages.sync(appFiles: [...files, ...trash]);
     final appImages = [...files, ...trash];
-    await Vault.markAll(appImages.map(ReceiptTotals.nameOf));
+    await Vault.markAll(
+      appImages
+          .where((f) => !DeviceImages.isDevice(f))
+          .map(ReceiptTotals.nameOf),
+    );
     unawaited(VaultBackup.secureAppImages(appImages));
     final numbers = await ReceiptNumbers.loadAll();
     final totals = await ReceiptTotals.loadAll();
@@ -814,8 +818,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
 
       await Vault.removeTodayTwins([..._receipts, ..._trash]);
 
-      final key = await VaultBackup.cachedKey();
-      if (key == null) {
+      if (await VaultBackup.cachedKey() == null) {
         if (!_keyHintShown) {
           _keyHintShown = true;
           _showSnack('Tap the lock icon once to create your pattern.');
@@ -823,35 +826,11 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
         return;
       }
 
-      final plain = await Vault.plainNames();
-      final today = _dateOnly(DateTime.now());
-      final targets =
-          _receipts.where((f) {
-            final n = ReceiptTotals.nameOf(f);
-            return DeviceImages.isDevice(f) &&
-                _dateOnly(f.lastModifiedSync()) == today &&
-                !_encrypted.contains(n) &&
-                !plain.contains(n) &&
-                !_autoSkipped.contains(f.path);
-          }).toList();
-      if (targets.isEmpty) return;
-
-      final safe = <File>[];
-      for (final f in targets) {
-        if (await VaultBackup.backup(f, key)) safe.add(f);
-      }
-
-      final res = await Vault.encryptFiles(safe);
+      final done = await AutoEncrypt.run();
       final after = await Vault.names();
-      for (final f in targets) {
-        if (!after.contains(ReceiptTotals.nameOf(f))) _autoSkipped.add(f.path);
-      }
-
       if (!mounted) return;
       setState(() => _encrypted = after);
-      if (res.done > 0) {
-        _showSnack('${_countText(res.done)} encrypted automatically.');
-      }
+      if (done > 0) _showSnack('${_countText(done)} encrypted automatically.');
     } catch (e) {
       debugPrint('Auto encrypt failed: $e');
     } finally {
@@ -1188,7 +1167,11 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
                         file,
                         fit: BoxFit.fitWidth,
                         alignment: Alignment.topCenter,
-                        cacheWidth: 6000,
+                        cacheWidth:
+                            (MediaQuery.sizeOf(context).width /
+                                    3 *
+                                    MediaQuery.devicePixelRatioOf(context))
+                                .round(),
                         errorBuilder:
                             (_, _, _) => const Icon(Icons.broken_image),
                       ),

@@ -663,13 +663,7 @@ class _ReceiptView extends StatelessWidget {
   }) {
     return TableRow(
       decoration:
-          showDivider
-              ? const BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: Color(0xFF999999), width: 0.6),
-                ),
-              )
-              : null,
+          showDivider ? _ShortLine(left: numInset, right: lastInset) : null,
       children: [
         // Num: first digit under the "N" of "Num".
         _cell(item['num'] ?? '', align: TextAlign.left, inset: numInset),
@@ -694,20 +688,18 @@ class _ReceiptView extends StatelessWidget {
     );
   }
 
-  // Label on the left, amount on the right.
-  Widget _amountLine(String label, String amount, {bool big = false}) {
+  // Label and amount, both right aligned.
+  TableRow _amountLine(String label, String amount, {bool big = false}) {
     final style = TextStyle(
       fontSize: big ? 20 : 13,
       fontWeight: big ? FontWeight.bold : FontWeight.w500,
       color: Colors.black,
     );
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [Text(label, style: style), Text(amount, style: style)],
-      ),
+    Widget cell(String text, double gap) => Padding(
+      padding: EdgeInsets.fromLTRB(gap, 1, 0, 1),
+      child: Text(text, style: style, textAlign: TextAlign.right),
     );
+    return TableRow(children: [cell(label, 0), cell(amount, 12)]);
   }
 
   @override
@@ -834,24 +826,27 @@ class _ReceiptView extends StatelessWidget {
                         thickness: 1,
                         color: Colors.black,
                       ),
-                      if (discountPercent > 0) ...[
-                        _amountLine('Total', '₹$totalAmount'),
-                        _amountLine(
-                          'Discount (${SettingsKeys.percentText(discountPercent)}%)',
-                          '−₹${totalAmount - SettingsKeys.afterDiscount(totalAmount, discountPercent)}',
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Table(
+                          defaultColumnWidth: const IntrinsicColumnWidth(),
+                          children: [
+                            if (discountPercent > 0) ...[
+                              _amountLine('Total', '₹$totalAmount'),
+                              _amountLine(
+                                'Discount (${SettingsKeys.percentText(discountPercent)}%)',
+                                '−₹${totalAmount - SettingsKeys.afterDiscount(totalAmount, discountPercent)}',
+                              ),
+                              _amountLine(
+                                'Net Total',
+                                '₹${SettingsKeys.afterDiscount(totalAmount, discountPercent)}',
+                                big: true,
+                              ),
+                            ] else
+                              _amountLine('Total', '₹$totalAmount', big: true),
+                          ],
                         ),
-                        const Divider(
-                          height: 8,
-                          thickness: 0.6,
-                          color: Color(0xFF999999),
-                        ),
-                        _amountLine(
-                          'Net Total',
-                          '₹${SettingsKeys.afterDiscount(totalAmount, discountPercent)}',
-                          big: true,
-                        ),
-                      ] else
-                        _amountLine('Total', '₹$totalAmount', big: true),
+                      ),
                     ],
                   ),
                 ),
@@ -860,6 +855,34 @@ class _ReceiptView extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Thin line at the top of a row, inset from both sides.
+class _ShortLine extends Decoration {
+  final double left;
+  final double right;
+  const _ShortLine({required this.left, required this.right});
+
+  @override
+  BoxPainter createBoxPainter([VoidCallback? onChanged]) =>
+      _ShortLinePainter(this);
+}
+
+class _ShortLinePainter extends BoxPainter {
+  final _ShortLine line;
+  _ShortLinePainter(this.line);
+
+  @override
+  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
+    final width = configuration.size!.width;
+    canvas.drawLine(
+      offset + Offset(line.left, 0),
+      offset + Offset(width - line.right, 0),
+      Paint()
+        ..color = const Color(0xFF999999)
+        ..strokeWidth = 0.6,
     );
   }
 }

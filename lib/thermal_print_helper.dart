@@ -45,14 +45,14 @@ class ThermalPrinterService {
   static const String _lengthOnKey = 'print_min_length_on';
   static const String _lengthMmKey = 'print_min_length_mm';
   static const int maxLengthMm = 70; // 7 cm
-  static const int defaultLengthMm = 50; // used when first turned on
+  static const int defaultLengthMm = 45; // 4.5 cm
 
   static const int _dotsPerMm = 8; // 203 dpi printer
   static const int _feedDots = 90; // paper added by generator.feed(3)
 
   static Future<bool> loadLengthOn() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_lengthOnKey) ?? false;
+    return prefs.getBool(_lengthOnKey) ?? true;
   }
 
   static Future<void> saveLengthOn(bool on) async {
