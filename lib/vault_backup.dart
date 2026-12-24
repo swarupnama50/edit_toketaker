@@ -30,7 +30,6 @@ class VaultBackup {
   );
   static const _store = FlutterSecureStorage();
   static const _keyName = 'vault_backup_key';
-  static const _checkedKey = 'vault_restore_checked';
 
   static String _nameOf(File f) => f.path.split(Platform.pathSeparator).last;
 
@@ -157,6 +156,12 @@ class VaultBackup {
         }
       }
     } else {
+      // Old backups exist but salt/check is missing: don't overwrite.
+      if (dir.existsSync() &&
+          dir.listSync().any((f) => f.path.endsWith('.enc'))) {
+        debugPrint('salt.bin or check.bin missing, pattern not replaced');
+        return null;
+      }
       // First time: create the pattern.
       var title = 'Create a pattern';
       while (true) {
@@ -238,36 +243,60 @@ class VaultBackup {
 
   // ---------- restore everything after reinstall ----------
 
-  static Future<int> restoreAll(Uint8List key) async {
+  static const _doneKey = 'vault_restore_done';
+  static Future<int>? _restoring;
+
+  /// Only one restore runs at a time.
+  static Future<int> restoreAll(Uint8List key, {VoidCallback? onProgress}) =>
+      _restoring ??= _restoreAll(
+        key,
+        onProgress,
+      ).whenComplete(() => _restoring = null);
+
+  // Separate method, so the isolate receives only these two values.
+  static Future<Uint8List> _openInBackground(Uint8List blob, Uint8List key) =>
+      Isolate.run(() => _open(blob, key));
+
+  static Future<int> _restoreAll(
+    Uint8List key,
+    VoidCallback? onProgress,
+  ) async {
     if (!dir.existsSync()) return 0;
     final receipts = await ReceiptStorage.receiptsDir();
     final trash = await ReceiptStorage.trashDir();
     final devDir = await DeviceImages.folder();
-    final restoredNames = <String>[];
 
+    // Find only the images that are missing.
+    final pending = <String, File>{};
     for (final e in dir.listSync().whereType<File>()) {
       final fname = _nameOf(e);
       if (!fname.endsWith('.enc')) continue;
       final name = fname.substring(0, fname.length - 4);
+      final folder = name.startsWith(DeviceImages.prefix) ? devDir : receipts;
+      if (File('${folder.path}/$name').existsSync() ||
+          File('${trash.path}/$name').existsSync()) {
+        continue;
+      }
+      pending[name] = e;
+    }
+    if (pending.isEmpty) return 0;
 
+    // Mark first, so sync does not delete them while restoring.
+    await Vault.markAll(pending.keys);
+
+    var count = 0;
+
+    Future<void> restoreOne(String name, File source) async {
       try {
         final isDev = name.startsWith(DeviceImages.prefix);
-        final target = File('${(isDev ? devDir : receipts).path}/$name');
-        if (target.existsSync() || File('${trash.path}/$name').existsSync()) {
-          continue;
-        }
+        final path = '${(isDev ? devDir : receipts).path}/$name';
 
-        final blob = await e.readAsBytes();
-        final plain = await Isolate.run(() => _open(blob, key));
+        final plain = await _openInBackground(await source.readAsBytes(), key);
         final len = ByteData.sublistView(plain, 0, 4).getUint32(0);
         final meta =
             jsonDecode(utf8.decode(plain.sublist(4, 4 + len)))
                 as Map<String, dynamic>;
-        final img = plain.sublist(4 + len);
-
-        await target.writeAsBytes(img, flush: true);
         final when = DateTime.fromMillisecondsSinceEpoch(meta['ms'] as int);
-        await target.setLastModified(when);
 
         if (!isDev) {
           if (meta['total'] != null) {
@@ -280,41 +309,69 @@ class VaultBackup {
               meta['tr'] == true,
             );
           }
-          // An older receipt would go straight to Trash, so mark it restored.
           final n = DateTime.now();
-          if (DateTime(
-            when.year,
-            when.month,
-            when.day,
-          ).isBefore(DateTime(n.year, n.month, n.day))) {
-            await File(
-              '${receipts.path}/$name.restored',
-            ).writeAsString('restored', flush: true);
+          if (when.isBefore(DateTime(n.year, n.month, n.day))) {
+            await File('$path.restored').writeAsString('restored', flush: true);
           }
         }
-        restoredNames.add(name);
+
+        // Write to a temp file, so a half written image is never shown.
+        final tmp = File('$path.tmp');
+        await tmp.writeAsBytes(plain.sublist(4 + len), flush: true);
+        await tmp.setLastModified(when);
+        await tmp.rename(path);
+        count++;
       } catch (err) {
-        debugPrint('Restore failed for $fname: $err');
+        debugPrint('Restore failed for $name: $err');
       }
     }
 
-    await Vault.markAll(restoredNames);
-    return restoredNames.length;
+    // ReceiptTotals/Numbers saves stay safe if done one at a time,
+    // so app images go one by one and device images go 3 at a time.
+    final device =
+        pending.entries
+            .where((e) => e.key.startsWith(DeviceImages.prefix))
+            .toList();
+    final app = pending.entries.where(
+      (e) => !e.key.startsWith(DeviceImages.prefix),
+    );
+
+    for (final e in app) {
+      await restoreOne(e.key, e.value);
+      if (count % 3 == 0) onProgress?.call();
+    }
+    for (var i = 0; i < device.length; i += 3) {
+      await Future.wait(
+        device.skip(i).take(3).map((e) => restoreOne(e.key, e.value)),
+      );
+      onProgress?.call();
+    }
+
+    return count;
   }
 
-  /// Runs once after a fresh install.
-  static Future<int> startupRestore(BuildContext context) async {
+  /// Runs after a fresh install until the restore has finished once.
+  static Future<int> startupRestore(
+    BuildContext context, {
+    VoidCallback? onProgress,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(_checkedKey) == true) return 0;
-    await prefs.setBool(_checkedKey, true);
-
-    if (await _cached() != null) return 0;
+    if (prefs.getBool(_doneKey) == true) return 0;
     if (!await _access()) return 0;
-    if (!File('${dir.path}/salt.bin').existsSync()) return 0;
-    if (!context.mounted) return 0;
 
-    final key = await ensureKey(context);
-    if (key == null) return 0;
-    return restoreAll(key);
+    var key = await _cached();
+    if (key == null) {
+      if (!File('${dir.path}/salt.bin').existsSync()) {
+        await prefs.setBool(_doneKey, true); // nothing to restore
+        return 0;
+      }
+      if (!context.mounted) return 0;
+      key = await ensureKey(context);
+      if (key == null) return 0;
+    }
+
+    final n = await restoreAll(key, onProgress: onProgress);
+    await prefs.setBool(_doneKey, true);
+    return n;
   }
 }

@@ -216,7 +216,10 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
 
     // After a reinstall: ask the pattern once and bring the images back.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final n = await VaultBackup.startupRestore(context);
+      final n = await VaultBackup.startupRestore(
+        context,
+        onProgress: _showRestored,
+      );
       if (n > 0 && mounted) {
         await _reloadSaved();
         await _loadTrash();
@@ -374,6 +377,22 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     setState(() {
       _trash = files;
       if (_trash.isEmpty) _inTrash = false;
+    });
+  }
+
+  Future<void> _showRestored() async {
+    final files = await ReceiptStorage.listJpgs(
+      await ReceiptStorage.receiptsDir(),
+    );
+    final all = [...files, ...await DeviceImages.cached()];
+    final numbers = await ReceiptNumbers.loadAll();
+    final totals = await ReceiptTotals.loadAll();
+    if (!mounted) return;
+    setState(() {
+      _numbers = numbers;
+      _totals = totals;
+      _sort(all);
+      _receipts = all;
     });
   }
 
@@ -820,8 +839,6 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
       final prefs = await SharedPreferences.getInstance();
       if (!(prefs.getBool('auto_encrypt_enabled') ?? false)) return;
 
-      await Vault.removeTodayTwins([..._receipts, ..._trash]);
-
       if (await VaultBackup.cachedKey() == null) {
         if (!_keyHintShown) {
           _keyHintShown = true;
@@ -850,7 +867,11 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
       await VaultBackup.restoreAll(key);
       await _reloadSaved();
       await _loadTrash();
-      _showSnack('All images are already encrypted.');
+      _showSnack(
+        _isSelecting
+            ? 'Selected images need no encryption.'
+            : 'All images are already encrypted.',
+      );
       return;
     }
     final ok = await _confirm(
@@ -1409,8 +1430,6 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
                     _selectedPaths.clear();
                   }),
             ),
-          _encryptButton(),
-          _encryptButton(),
           Text('Tokens ($_todayCount)'),
         ],
       );
@@ -1480,6 +1499,11 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
                   label: const Text('Delete all'),
                   style: TextButton.styleFrom(foregroundColor: Colors.white),
                 ),
+            ] else ...[
+              _encryptButton(),
+              // Keeps it where it sits in selection mode
+              // (the space of the "Select everything" button).
+              const SizedBox(width: 48),
             ],
           ],
         ),
