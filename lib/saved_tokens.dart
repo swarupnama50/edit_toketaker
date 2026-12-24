@@ -271,8 +271,10 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   Future<void> _loadTotals() async {
     final totals = await ReceiptTotals.loadAll();
     final numbers = await ReceiptNumbers.loadAll();
+    final encrypted = await Vault.names();
     if (mounted) {
       setState(() {
+        _encrypted = encrypted;
         _totals = totals;
         _numbers = numbers;
         _sort(_receipts);
@@ -402,7 +404,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
         _sort(all);
         _receipts = all;
       });
-     unawaited(_autoEncryptNew());
+      unawaited(_autoEncryptNew());
     }
   }
 
@@ -1397,7 +1399,6 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
       title = Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('Tokens ($_todayCount)'),
           if (_trash.isNotEmpty)
             IconButton(
               tooltip: 'Trash',
@@ -1408,6 +1409,9 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
                     _selectedPaths.clear();
                   }),
             ),
+          _encryptButton(),
+          _encryptButton(),
+          Text('Tokens ($_todayCount)'),
         ],
       );
     }
@@ -1476,8 +1480,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
                   label: const Text('Delete all'),
                   style: TextButton.styleFrom(foregroundColor: Colors.white),
                 ),
-            ] else
-              _encryptButton(),
+            ],
           ],
         ),
         body:

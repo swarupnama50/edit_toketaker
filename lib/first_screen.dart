@@ -16,6 +16,8 @@ import 'package:token_taker/settings_screen.dart';
 import 'package:token_taker/pastetokendata.dart';
 import 'package:token_taker/draft.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:token_taker/device_images.dart';
+import 'package:token_taker/vault.dart';
 
 class FirstScreen extends StatefulWidget {
   const FirstScreen({super.key});
@@ -795,15 +797,14 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(12),
                         clipBehavior: Clip.antiAlias,
-                        child: SizedBox(
-                          width: 220,
+                        child: IntrinsicWidth(
                           child: SingleChildScrollView(
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 _menuItem(
                                   Icons.note_add_outlined,
-                                  'Save to Draft',
+                                  'Save Draft',
                                   _createNewToken,
                                 ),
                                 _menuItem(
@@ -835,7 +836,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                                 const Divider(height: 1),
                                 _menuItem(
                                   Icons.swap_horiz,
-                                  isTRMode ? 'Mode: TR' : 'Mode: FR, SR',
+                                  isTRMode ? 'TR' : 'FR, SR',
                                   () {
                                     _toggleMode();
                                     setMenuState(() {}); // update the label
@@ -1900,12 +1901,26 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                 .toList()
             : <File>[];
 
+    // Device images already copied into the app, so they show at once.
+    final encrypted = await Vault.names();
+    final now = DateTime.now();
+    final device =
+        (await DeviceImages.cached()).where((f) {
+          final m = f.lastModifiedSync();
+          final isToday =
+              m.year == now.year && m.month == now.month && m.day == now.day;
+          return isToday ||
+              encrypted.contains(f.path.split(Platform.pathSeparator).last);
+        }).toList();
+
     if (!mounted) return;
 
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => SavedReceiptsScreen(receipts: receipts),
+        builder:
+            (context) =>
+                SavedReceiptsScreen(receipts: [...receipts, ...device]),
       ),
     );
 
@@ -2768,10 +2783,49 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                 return Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (_discountPercent > 0 && _discountMinTotal > 0)
+                      SizedBox(
+                        width: 42,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Column(
+                            children: [
+                              const Text(
+                                'Limit',
+                                style: TextStyle(
+                                  fontSize: 9,
+                                  color: Colors.blueGrey,
+                                ),
+                              ),
+                              Text(
+                                '₹$_discountMinTotal',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color:
+                                      getTotalAmount() >= _discountMinTotal
+                                          ? const Color(0xFF2E7D32)
+                                          : Colors.orange.shade800,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    // Line between Limit and % off
+                    if (_discountPercent > 0 &&
+                        _discountMinTotal > 0 &&
+                        getTotalAmount() >= _discountMinTotal)
+                      Container(
+                        width: 1,
+                        height: 24,
+                        margin: const EdgeInsets.symmetric(horizontal: 4),
+                        color: _borderColor,
+                      ),
                     if (_discountPercent > 0 &&
                         getTotalAmount() >= _discountMinTotal)
                       SizedBox(
-                        width: 62,
+                        width: 50,
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Column(
@@ -2779,14 +2833,14 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                               Text(
                                 '${SettingsKeys.percentText(_discountPercent)}% off',
                                 style: const TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 9,
                                   color: Colors.blueGrey,
                                 ),
                               ),
                               Text(
                                 '₹${SettingsKeys.afterDiscount(getTotalAmount(), _discountPercent)}',
                                 style: const TextStyle(
-                                  fontSize: 15,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.bold,
                                   color: Color(0xFF2E7D32),
                                 ),

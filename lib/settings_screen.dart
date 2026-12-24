@@ -575,16 +575,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _saveDiscount() async {
     final p = double.tryParse(_discountController.text) ?? 0;
     final value = p > 0 ? p : SettingsKeys.discountDefaultPercent;
+    final minTotal = int.tryParse(_minTotalController.text) ?? 0;
+
     await _prefs.setDouble(SettingsKeys.discountPercent, value);
-    await _prefs.setInt(
-      SettingsKeys.discountMinTotal,
-      int.tryParse(_minTotalController.text) ?? 0,
-    );
+    await _prefs.setInt(SettingsKeys.discountMinTotal, minTotal);
     if (!mounted) return;
 
     FocusScope.of(context).unfocus(); // close the keyboard
     _discountController.text = SettingsKeys.percentText(value);
-    widget.showMessage('Discount ${SettingsKeys.percentText(value)}% saved');
+
+    final percent = SettingsKeys.percentText(value);
+    widget.showMessage(
+      minTotal > 0
+          ? 'Discount $percent% saved for totals of ₹$minTotal and above'
+          : 'Discount $percent% saved for all totals',
+    );
   }
 
   Future<void> _changeValueSize(int delta) async {
@@ -731,6 +736,115 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ],
                     ),
+
+                    _card(
+                      icon: Icons.percent,
+                      title: 'Discount',
+                      children: [
+                        _switchTile(
+                          icon: Icons.local_offer_outlined,
+                          title: 'Discount',
+                          subtitle:
+                              'Show discounted total on screen and image.',
+                          value: _discountOn,
+                          onChanged: (value) async {
+                            setState(() => _discountOn = value);
+                            await _prefs.setBool(
+                              SettingsKeys.discountEnabled,
+                              value,
+                            );
+                          },
+                        ),
+                        if (_discountOn)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _minTotalController,
+                                        keyboardType: TextInputType.number,
+                                        inputFormatters: [
+                                          FilteringTextInputFormatter
+                                              .digitsOnly,
+                                          LengthLimitingTextInputFormatter(7),
+                                        ],
+                                        style: const TextStyle(fontSize: 14),
+                                        decoration: const InputDecoration(
+                                          labelText: 'Min total',
+                                          prefixText: '₹ ',
+                                          border: OutlineInputBorder(),
+                                          isDense: true,
+                                          contentPadding: EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 10,
+                                          ),
+                                        ),
+                                        onSubmitted: (_) => _saveDiscount(),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _discountController,
+                                        keyboardType:
+                                            const TextInputType.numberWithOptions(
+                                              decimal: true,
+                                            ),
+                                        inputFormatters: [
+                                          TextInputFormatter.withFunction(
+                                            (oldV, newV) =>
+                                                RegExp(
+                                                      r'^(100|\d{0,2}(\.\d{0,2})?)$',
+                                                    ).hasMatch(newV.text)
+                                                    ? newV
+                                                    : oldV,
+                                          ),
+                                        ],
+                                        style: const TextStyle(fontSize: 14),
+                                        decoration: const InputDecoration(
+                                          labelText: 'Discount',
+                                          suffixText: '%',
+                                          border: OutlineInputBorder(),
+                                          isDense: true,
+                                          contentPadding: EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 10,
+                                          ),
+                                        ),
+                                        onSubmitted: (_) => _saveDiscount(),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    FilledButton(
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: _primaryColor,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                      onPressed: _saveDiscount,
+                                      child: const Text('Save'),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                const Text(
+                                  'No discount below min total. Empty or 0% uses 5%.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: _mutedText,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
                     _card(
                       icon: Icons.lock_outline,
                       title: 'Encryption',
@@ -751,91 +865,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             );
                           },
                         ),
-                      ],
-                    ),
-                    _card(
-                      icon: Icons.percent,
-                      title: 'Discount',
-                      children: [
-                        _switchTile(
-                          icon: Icons.local_offer_outlined,
-                          title: 'Discount',
-                          subtitle:
-                              'Show the discounted total on the first screen and image.',
-                          value: _discountOn,
-                          onChanged: (value) async {
-                            setState(() => _discountOn = value);
-                            await _prefs.setBool(
-                              SettingsKeys.discountEnabled,
-                              value,
-                            );
-                          },
-                        ),
-                        if (_discountOn)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                            child: TextField(
-                              controller: _minTotalController,
-                              keyboardType: TextInputType.number,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                                LengthLimitingTextInputFormatter(7),
-                              ],
-                              decoration: const InputDecoration(
-                                labelText: 'Minimum total for discount',
-                                prefixText: '₹ ',
-                                helperText:
-                                    'No discount below this. Tap Save below.',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                              onSubmitted: (_) => _saveDiscount(),
-                            ),
-                          ),
-                        if (_discountOn)
-                          Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: TextField(
-                                    controller: _discountController,
-                                    keyboardType:
-                                        const TextInputType.numberWithOptions(
-                                          decimal: true,
-                                        ),
-                                    inputFormatters: [
-                                      TextInputFormatter.withFunction(
-                                        (oldV, newV) =>
-                                            RegExp(
-                                                  r'^(100|\d{0,2}(\.\d{0,2})?)$',
-                                                ).hasMatch(newV.text)
-                                                ? newV
-                                                : oldV,
-                                      ),
-                                    ],
-                                    decoration: const InputDecoration(
-                                      labelText: 'Enter discount percentage',
-                                      suffixText: '%',
-                                      helperText: 'Empty or 0 uses 5%',
-                                      border: OutlineInputBorder(),
-                                      isDense: true,
-                                    ),
-                                    onSubmitted: (_) => _saveDiscount(),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                FilledButton(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: _primaryColor,
-                                  ),
-                                  onPressed: _saveDiscount,
-                                  child: const Text('Save'),
-                                ),
-                              ],
-                            ),
-                          ),
                       ],
                     ),
                     _card(
