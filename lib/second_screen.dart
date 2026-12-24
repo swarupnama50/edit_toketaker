@@ -6,7 +6,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:token_taker/receipt_viewer_screen.dart';
 import 'package:flutter/rendering.dart';
-import 'package:gal/gal.dart';
+
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -23,8 +23,7 @@ class TokenSaver {
   static const String _receiptCounterDayKey = 'receipt_counter_day';
   static const String _trCounterKey = 'receipt_counter_tr_value';
   static const String _trCounterDayKey = 'receipt_counter_tr_day';
-  static const String _saveToDeviceGalleryKey = 'save_to_device_gallery';
-  static const String _saveDestinationKey = 'save_destination';
+
   static const String _valueSizeKey =
       'value_size_level'; // same as SettingsKeys.valueSizeLevel
   // static const String _colorCounterKey = 'receipt_color_counter';
@@ -149,42 +148,6 @@ class TokenSaver {
       _dayKey(),
     );
     await prefs.setInt(tr ? _trCounterKey : _receiptCounterKey, no);
-  }
-
-  // Goes up by one for every saved image and never goes down,
-  // so deleting images never makes a color repeat.
-  // static Future<int> _peekColorIndex() async {
-  //   final prefs = await SharedPreferences.getInstance();
-  //   return prefs.getInt(_colorCounterKey) ?? 0;
-  // }
-
-  // static Future<void> _commitColorIndex(int index) async {
-  //   final prefs = await SharedPreferences.getInstance();
-  //   await prefs.setInt(_colorCounterKey, index + 1);
-  // }
-
-  // static Color _background(int index) {
-  //   const colors = [
-  //     Color(0xFFFFFFFF),
-  //     Color(0xFFFFF59D),
-  //     Color(0xFFA5D6A7),
-  //     Color(0xFF90CAF9),
-  //     Color(0xFFFFCC80),
-  //     Color(0xFFCE93D8),
-  //     Color(0xFFEF9A9A),
-  //     Color(0xFFB0BEC5),
-  //     Color(0xFF80DEEA),
-  //   ];
-  //   return colors[index % colors.length];
-  // }
-
-  // 0 = app only, 1 = device gallery only, 2 = both
-  static Future<bool> _saveToGalleryToo() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool('auto_encrypt_enabled') ?? false) return false;
-    final saved = prefs.getInt(_saveDestinationKey);
-    if (saved != null) return saved == 2;
-    return prefs.getBool(_saveToDeviceGalleryKey) ?? true;
   }
 
   // ---------- CAPTURE ----------
@@ -335,7 +298,6 @@ class TokenSaver {
           '${two(now.day)}-${two(now.month)}-${two(now.year % 100)}_'
           '${two(hour12)}-${two(now.minute)}-${two(now.second)}_$period.jpg';
 
-      final saveToGallery = await _saveToGalleryToo();
       final file = File('${directory.path}/$fileName');
       await file.writeAsBytes(jpgBytes, flush: true);
 
@@ -349,23 +311,10 @@ class TokenSaver {
       await _commitReceiptNo(receiptNo, isTRMode);
       await VaultBackup.secureAppImages([file]);
 
-      var message = 'Image saved in the app.';
-      if (saveToGallery) {
-        try {
-          var hasAccess = await Gal.hasPermission();
-          if (!hasAccess) hasAccess = await Gal.requestPermission();
-          if (hasAccess) {
-            await Gal.putImage(file.path, album: 'Token Taker');
-            message = 'Image saved in the app and device Gallery.';
-          } else {
-            message = 'Image saved in the app. Gallery permission was denied.';
-          }
-        } catch (e) {
-          message = 'Image saved in the app. Gallery: $e';
-        }
-      }
-
-      notify(message, onView: () => _viewSaved(context, file));
+      notify(
+        'Image saved in the app.',
+        onView: () => _viewSaved(context, file),
+      );
       return true;
     } catch (e) {
       notify('Could not save Image: $e');

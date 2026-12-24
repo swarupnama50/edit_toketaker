@@ -17,6 +17,15 @@ class DeviceImages {
   static const String prefix = 'dev_';
   static const String _folderName = 'device_images';
   static const String _hiddenKey = 'device_hidden_ids';
+  static const String _deletedKey = 'deleted_app_names';
+
+  /// Never import the gallery copy of an app image that was deleted forever.
+  static Future<void> ignoreName(String name) async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList(_deletedKey) ?? <String>[];
+    await prefs.setStringList(_deletedKey, [...list, name.toLowerCase()]);
+  }
+
   static const int _dupSeconds = 90;
   static const int _maxSide = 2400;
 
@@ -103,7 +112,7 @@ class DeviceImages {
 
       final prefs = await SharedPreferences.getInstance();
       final hidden = (prefs.getStringList(_hiddenKey) ?? <String>[]).toSet();
-
+      final deleted = (prefs.getStringList(_deletedKey) ?? <String>[]).toSet();
       final byId = {for (final f in keep) _idOf(f): f};
       final liveIds = <String>{};
       final result = <File>[];
@@ -112,6 +121,7 @@ class DeviceImages {
       for (final a in assets) {
         final id = _safe(a.id);
         if (hidden.contains(id)) continue;
+        if (deleted.contains((a.title ?? '').toLowerCase())) continue;
         liveIds.add(id);
 
         final existing = byId[id];

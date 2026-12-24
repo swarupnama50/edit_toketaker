@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:token_taker/device_images.dart';
-import 'package:token_taker/vault_backup.dart';
 
 /// "Encrypted" = hidden from the phone gallery, visible only inside the app.
 /// The image stays in the app's private folder and still shows in Tokens.
@@ -78,60 +77,9 @@ class Vault {
     await _writePlain(s);
   }
 
-  /// Puts each image back in the phone gallery and removes the encrypted mark.
-  static Future<({int done, int failed})> decryptFiles(List<File> files) async {
-    final ps = await PhotoManager.requestPermissionExtend();
-    if (!ps.hasAccess) return (done: 0, failed: files.length);
-
-    final names = await Vault.names();
-    final plain = await plainNames();
-    var done = 0;
-    var failed = 0;
-
-    for (final f in files) {
-      final name = _nameOf(f);
-      if (!names.contains(name)) continue;
-
-      try {
-        final bytes = await f.readAsBytes();
-        final modified = f.lastModifiedSync();
-        final isDev = DeviceImages.isDevice(f);
-
-        // App receipts keep their own name (so the duplicate check still
-        // recognises the gallery copy). Device images get a normal photo name.
-        final galleryName =
-            isDev ? 'IMG_${modified.millisecondsSinceEpoch}.jpg' : name;
-        final asset = await PhotoManager.editor.saveImage(
-          bytes,
-          filename: galleryName,
-          title: galleryName,
-        );
-
-        names.remove(name);
-        await VaultBackup.remove(name);
-
-        if (isDev) {
-          // Device copies are named after the gallery id, so follow the new id.
-          final newName =
-              '${DeviceImages.prefix}${asset.id.replaceAll(RegExp(r'[^A-Za-z0-9]'), '_')}.jpg';
-          final target = File('${f.parent.path}/$newName');
-          await f.rename(target.path);
-          await target.setLastModified(modified);
-          plain.add(newName);
-        } else {
-          plain.add(name);
-        }
-        done++;
-      } catch (e) {
-        debugPrint('Could not decrypt $name: $e');
-        failed++;
-      }
-    }
-
-    await _write(names);
-    await _writePlain(plain);
-    return (done: done, failed: failed);
-  }
+  /// App images that still have a copy in the phone gallery.
+  static Future<Set<String>> twinNames(List<File> files) async =>
+      (await _galleryTwins(files)).keys.toSet();
 
   /// Call when an image is deleted forever.
   static Future<void> forget(Iterable<String> fileNames) async {
@@ -193,8 +141,14 @@ class Vault {
   /// An image is marked only after its gallery copy is really gone.
   static Future<({int done, int failed})> encryptFiles(List<File> files) async {
     final names = await Vault.names();
-    final pending = files.where((f) => !names.contains(_nameOf(f))).toList();
-    final twins = await _galleryTwins(pending);
+    final twins = await _galleryTwins(files);
+    final pending =
+        files
+            .where(
+              (f) =>
+                  !names.contains(_nameOf(f)) || twins.containsKey(_nameOf(f)),
+            )
+            .toList();
 
     final toDelete = <String, String>{}; // file name -> gallery id
     final done = <String>{};

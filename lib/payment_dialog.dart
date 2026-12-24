@@ -1,9 +1,5 @@
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:gal/gal.dart';
-import 'package:path_provider/path_provider.dart';
 
 class PaymentDialog extends StatefulWidget {
   const PaymentDialog({super.key});
@@ -31,7 +27,6 @@ class _PaymentDialogState extends State<PaymentDialog> {
 
   String? _status;
   bool _isError = false;
-  bool _saving = false;
 
   void _setStatus(String text, {bool error = false}) {
     if (!mounted) return;
@@ -39,33 +34,6 @@ class _PaymentDialogState extends State<PaymentDialog> {
       _status = text;
       _isError = error;
     });
-  }
-
-  Future<void> _downloadQr() async {
-    if (_saving) return;
-    setState(() => _saving = true);
-
-    try {
-      var hasAccess = await Gal.hasPermission();
-      if (!hasAccess) hasAccess = await Gal.requestPermission();
-
-      if (!hasAccess) {
-        _setStatus('Gallery permission denied', error: true);
-        return;
-      }
-
-      final data = await rootBundle.load(_qrAsset);
-      final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/payment_qr.png');
-      await file.writeAsBytes(data.buffer.asUint8List(), flush: true);
-
-      await Gal.putImage(file.path);
-      _setStatus('QR code saved to your gallery');
-    } catch (e) {
-      _setStatus('Could not save QR code', error: true);
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
   }
 
   Future<void> _copy(String text, String label) async {
@@ -155,23 +123,6 @@ class _PaymentDialogState extends State<PaymentDialog> {
                         height: qrSize,
                         child: const Center(child: Text('QR image not found')),
                       ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: OutlinedButton.icon(
-                  onPressed: _saving ? null : _downloadQr,
-                  icon:
-                      _saving
-                          ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                          : const Icon(Icons.download),
-                  label: const Text('Download QR'),
                 ),
               ),
 

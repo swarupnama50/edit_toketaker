@@ -6,8 +6,6 @@ import 'package:token_taker/thermal_print_helper.dart'; // file with ThermalPrin
 
 /// All settings keys and defaults in one place.
 class SettingsKeys {
-  static const String saveToDeviceGallery = 'save_to_device_gallery';
-  static const String saveDestination = 'save_destination';
   static const String autoTrEnabled = 'auto_tr_enabled';
   static const String autoTrHour = 'auto_tr_hour';
   static const String autoTrMinute = 'auto_tr_minute';
@@ -22,14 +20,15 @@ class SettingsKeys {
   static const int autoTrDefaultMinute = 35;
   static const String clearAfterSave = 'clear_after_save';
   static const String autoEncrypt = 'auto_encrypt_enabled';
-  static const bool autoEncryptDefault = true;
+  static const bool autoEncryptDefault = false;
   static const String valueSizeLevel = 'value_size_level';
-  static const bool clearAfterSaveDefault = false;
+  static const bool clearAfterSaveDefault = true;
   static const String discountEnabled = 'discount_enabled';
   static const String autoSaveDraft = 'auto_save_draft';
   static const String discountPercent = 'discount_percent';
   static const double discountDefaultPercent = 5;
   static const String discountMinTotal = 'discount_min_total';
+  static const bool keepNameOnClearDefault = false;
 
   // Discount for this total. 0 if off or the total is below the limit.
   static double discountFor(SharedPreferences prefs, int total) =>
@@ -97,21 +96,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final TextEditingController _discountController = TextEditingController();
   final TextEditingController _minTotalController = TextEditingController();
 
-  static const _saveChoices = [
-    _Choice(
-      2,
-      'App and Device Gallery',
-      'Save in both places',
-      Icons.collections_outlined,
-    ),
-    _Choice(
-      0,
-      'App Gallery only',
-      'Only in the app gallery',
-      Icons.phone_android,
-    ),
-  ];
-
   static const _shareChoices = [
     _Choice(
       0,
@@ -131,12 +115,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late SharedPreferences _prefs;
   bool _loaded = false;
 
-  int _saveDestination = 2;
   int _shareMode = ShareHelper.defaultMode;
   bool _shareWithCaption = ShareHelper.defaultCaption;
   bool _appKeyboard = true;
   bool _autoTrEnabled = SettingsKeys.autoTrDefaultEnabled;
-  bool _keepNameOnClear = true;
+  bool _keepNameOnClear = SettingsKeys.keepNameOnClearDefault;
   bool _autoEncrypt = SettingsKeys.autoEncryptDefault;
   TimeOfDay _autoTrTime = const TimeOfDay(
     hour: SettingsKeys.autoTrDefaultHour,
@@ -172,11 +155,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
 
-    // Older versions stored a true/false switch.
-    final destination =
-        prefs.getInt(SettingsKeys.saveDestination) ??
-        ((prefs.getBool(SettingsKeys.saveToDeviceGallery) ?? true) ? 2 : 0);
-
     // Keep only the last 10 digits (older saves may include 91).
     var number = (prefs.getString(ShareHelper.numberKey) ?? '').replaceAll(
       RegExp(r'\D'),
@@ -195,14 +173,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     setState(() {
       _prefs = prefs;
-      _saveDestination = destination == 2 ? 2 : 0;
+
       _shareMode = prefs.getInt(ShareHelper.modeKey) ?? ShareHelper.defaultMode;
       _shareWithCaption =
           prefs.getBool(ShareHelper.captionKey) ?? ShareHelper.defaultCaption;
       _autoTrEnabled =
           prefs.getBool(SettingsKeys.autoTrEnabled) ??
           SettingsKeys.autoTrDefaultEnabled;
-      _keepNameOnClear = prefs.getBool(SettingsKeys.keepNameOnClear) ?? true;
+      _keepNameOnClear =
+          prefs.getBool(SettingsKeys.keepNameOnClear) ??
+          SettingsKeys.keepNameOnClearDefault;
       _autoEncrypt =
           prefs.getBool(SettingsKeys.autoEncrypt) ??
           SettingsKeys.autoEncryptDefault;
@@ -470,18 +450,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await _prefs.setInt(ShareHelper.modeKey, picked);
   }
 
-  Future<void> _pickSaveDestination() async {
-    final picked = await _showChoiceDialog(
-      title: 'Save image to',
-      choices: _saveChoices,
-      current: _saveDestination,
-    );
-    if (picked == null || !mounted) return;
-
-    setState(() => _saveDestination = picked);
-    await _prefs.setInt(SettingsKeys.saveDestination, picked);
-  }
-
   Future<void> _editNumber() async {
     _numberController.text = _savedNumber;
     _numberController.selection = TextSelection.fromPosition(
@@ -747,15 +715,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       icon: Icons.save_alt,
                       title: 'Saving',
                       children: [
-                        _valueTile(
-                          icon: Icons.image_outlined,
-                          title: 'Save image to',
-                          value:
-                              _autoEncrypt
-                                  ? 'App Gallery only (auto encrypt is on)'
-                                  : _labelFor(_saveChoices, _saveDestination),
-                          onTap: _autoEncrypt ? null : _pickSaveDestination,
-                        ),
                         _switchTile(
                           icon: Icons.cleaning_services_outlined,
                           title: 'Clear after saving',

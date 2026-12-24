@@ -127,6 +127,8 @@ class ReceiptStorage {
     // A device image deleted forever must not be imported again.
     if (DeviceImages.isDevice(file)) {
       await DeviceImages.hide(file);
+    } else {
+      await DeviceImages.ignoreName(ReceiptTotals.nameOf(file));
     }
     final marker = File(
       '${file.parent.path}/${ReceiptTotals.nameOf(file)}.restored',
@@ -400,7 +402,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
         _sort(all);
         _receipts = all;
       });
-      unawaited(_autoEncryptNew());
+     unawaited(_autoEncryptNew());
     }
   }
 
@@ -911,59 +913,6 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
       r.failed == 0
           ? '${_countText(r.done)} encrypted.'
           : '${r.done} encrypted. ${r.failed} not encrypted.',
-    );
-  }
-
-  Future<void> _decrypt() async {
-    final files =
-        _selectedFiles
-            .where(
-              (f) =>
-                  DeviceImages.isDevice(f) &&
-                  _encrypted.contains(ReceiptTotals.nameOf(f)),
-            )
-            .toList();
-    if (files.isEmpty) {
-      _showSnack('Select encrypted images to decrypt.');
-      return;
-    }
-
-    final ok = await _confirm(
-      title: 'Decrypt?',
-      message:
-          'Decrypt ${_countText(files.length)}? They will be saved back to '
-          'your phone gallery and will no longer be encrypted.',
-      action: 'Decrypt',
-      danger: false,
-    );
-    if (!ok || !mounted) return;
-
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder:
-          (_) => const PopScope(
-            canPop: false,
-            child: Center(child: CircularProgressIndicator()),
-          ),
-    );
-
-    ({int done, int failed}) r;
-    try {
-      r = await Vault.decryptFiles(files);
-    } finally {
-      if (mounted) Navigator.pop(context);
-    }
-    if (!mounted) return;
-
-    setState(() => _selectedPaths.clear());
-    await _reloadSaved();
-    await _loadTrash();
-
-    _showSnack(
-      r.failed == 0
-          ? '${_countText(r.done)} decrypted.'
-          : '${r.done} decrypted. ${r.failed} could not be decrypted.',
     );
   }
 
@@ -1509,12 +1458,6 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
           actions: [
             if (_isSelecting) ...[
               if (!_inTrash) _encryptButton(),
-              if (!_inTrash)
-                IconButton(
-                  tooltip: 'Decrypt',
-                  icon: const Icon(Icons.no_encryption_outlined),
-                  onPressed: _decrypt,
-                ),
               IconButton(
                 tooltip:
                     _isEverythingSelected

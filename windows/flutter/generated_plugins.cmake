@@ -6,7 +6,6 @@ list(APPEND FLUTTER_PLUGIN_LIST
   flutter_blue_plus_winrt
   flutter_secure_storage_windows
   flutter_tts
-  gal
   permission_handler_windows
   print_bluetooth_thermal
   url_launcher_windows

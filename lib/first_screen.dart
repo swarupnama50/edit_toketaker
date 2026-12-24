@@ -1951,7 +1951,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     _workingSaveTimer?.cancel();
 
     final prefs = await SharedPreferences.getInstance();
-    final keepName = prefs.getBool(SettingsKeys.keepNameOnClear) ?? true;
+    final keepName =
+        prefs.getBool(SettingsKeys.keepNameOnClear) ??
+        SettingsKeys.keepNameOnClearDefault;
 
     if (!mounted) return;
 
@@ -2028,8 +2030,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         prefs.getBool(SettingsKeys.clearAfterSave) ??
         SettingsKeys.clearAfterSaveDefault;
     if (!enabled) return; // feature turned off in Settings
-
-    final keepName = prefs.getBool(SettingsKeys.keepNameOnClear) ?? true;
+    final keepName =
+        prefs.getBool(SettingsKeys.keepNameOnClear) ??
+        SettingsKeys.keepNameOnClearDefault;
 
     if (!mounted) return;
 
@@ -2719,7 +2722,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         backgroundColor: _pageColor,
         appBar: AppBar(
           toolbarHeight: 42, // was 56 (default)
-          leadingWidth: 44,
+          leadingWidth: 52,
           leading: IconButton(
             tooltip: 'Menu',
             icon: const Icon(Icons.menu, color: _primaryColor),
@@ -2731,21 +2734,29 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
           surfaceTintColor: Colors.transparent,
           elevation: 0,
           scrolledUnderElevation: 0,
-          titleSpacing: 0,
+          titleSpacing: 8,
           title: SizedBox(
-            width: _discountPercent > 0 ? 88 : 150,
-            height: 32, // was 40
+            width: _discountPercent > 0 ? 80 : 125,
+            height: 32,
             child: TextField(
               controller: nameController,
               textAlignVertical: TextAlignVertical.center,
               style: const TextStyle(fontSize: 15),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: 'Enter name',
-                contentPadding: EdgeInsets.symmetric(
+                hintStyle: TextStyle(color: Colors.grey.shade400),
+                contentPadding: const EdgeInsets.symmetric(
                   horizontal: 10,
                   vertical: 0,
                 ),
-                border: OutlineInputBorder(),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: Color(0xFFE3E6EB)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: Color(0xFF9CC3EA)),
+                ),
                 isDense: true,
               ),
             ),
