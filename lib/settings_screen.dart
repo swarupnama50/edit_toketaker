@@ -12,7 +12,7 @@ class SettingsKeys {
   static const String autoTrLastOn = 'auto_tr_last_on_date';
   static const String autoTrPendingOff = 'auto_tr_pending_off';
   static const String keepNameOnClear = 'keep_name_on_clear';
-  static const String customKeyboard = 'use_custom_keyboard';
+
   static const String keyboardTalkback = 'keyboard_talkback';
   static const bool keyboardTalkbackDefault = false;
   static const bool autoTrDefaultEnabled = true;
@@ -60,8 +60,6 @@ class _Choice {
 }
 
 class SettingsScreen extends StatefulWidget {
-  final bool appKeyboard;
-  final ValueChanged<bool> onAppKeyboardChanged;
   final Future<void> Function() onAutoTrChanged;
   final void Function(String message) showMessage;
 
@@ -70,8 +68,7 @@ class SettingsScreen extends StatefulWidget {
 
   const SettingsScreen({
     super.key,
-    required this.appKeyboard,
-    required this.onAppKeyboardChanged,
+
     required this.talkback,
     required this.onTalkbackChanged,
     required this.onAutoTrChanged,
@@ -119,7 +116,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   int _shareMode = ShareHelper.defaultMode;
   bool _shareWithCaption = ShareHelper.defaultCaption;
-  bool _appKeyboard = true;
+
   bool _autoTrEnabled = SettingsKeys.autoTrDefaultEnabled;
   bool _keepNameOnClear = SettingsKeys.keepNameOnClearDefault;
   bool _autoEncrypt = SettingsKeys.autoEncryptDefault;
@@ -140,7 +137,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _appKeyboard = widget.appKeyboard;
+
     _talkback = widget.talkback;
     _load();
   }
@@ -938,27 +935,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       title: 'Keyboard',
                       children: [
                         _switchTile(
-                          icon: Icons.dialpad,
-                          title: 'App keyboard',
-                          subtitle:
-                              'Use the built-in keyboard for Num and amount boxes. '
-                              'Turn off to use the device keyboard.',
-                          value: _appKeyboard,
-                          onChanged: (value) async {
-                            setState(() => _appKeyboard = value);
-                            widget.onAppKeyboardChanged(value);
-                            await _prefs.setBool(
-                              SettingsKeys.customKeyboard,
-                              value,
-                            );
-                          },
-                        ),
-                        _switchTile(
                           icon: Icons.record_voice_over_outlined,
                           title: 'Keyboard talkback',
                           subtitle:
-                              'Speak numbers and amounts aloud while typing. '
-                              'Works with the app keyboard only.',
+                              'Speak numbers and amounts aloud while typing.',
                           value: _talkback,
                           onChanged: (value) async {
                             setState(() => _talkback = value);
@@ -1284,9 +1264,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       children: [
                         _switchTile(
                           icon: Icons.swipe_left_outlined,
-                          title: 'Swipe to open gallery',
+                          title: 'Gallery swipe',
                           subtitle:
-                              'Slide inward from the right edge of the first screen.',
+                              'Slide in from the right edge to open, slide right to close.',
                           value: _edgeSwipe,
                           onChanged: (value) async {
                             setState(() => _edgeSwipe = value);

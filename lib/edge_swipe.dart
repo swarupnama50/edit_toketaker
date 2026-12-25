@@ -7,9 +7,11 @@ class EdgeSwipe extends StatefulWidget {
   final bool enabled;
   final Future<void> Function() onSwipe;
   final Widget child;
+  final IconData icon;
 
   const EdgeSwipe({
     super.key,
+    this.icon = Icons.photo_library_outlined,
     required this.enabled,
     required this.onSwipe,
     required this.child,
@@ -37,8 +39,18 @@ class _EdgeSwipeState extends State<EdgeSwipe> {
     super.dispose();
   }
 
+  // The screen that is currently blocking Back.
+  static Object? _owner;
+
   // Stops Android's Back gesture on part of the right edge.
   Future<void> _setBackBlocked(bool blocked) async {
+    // A closing screen must not undo the block set by another screen.
+    if (blocked) {
+      _owner = this;
+    } else if (_owner != this) {
+      return;
+    }
+
     try {
       await _channel.invokeMethod('set', blocked);
     } catch (e) {
@@ -127,12 +139,110 @@ class _EdgeSwipeState extends State<EdgeSwipe> {
               return Positioned(
                 left: pos.dx - 48,
                 top: pos.dy - 18,
+                child: IgnorePointer(
+                  child: CircleAvatar(
+                    radius: 18,
+                    backgroundColor: const Color(0xFF2878D0),
+                    child: Icon(widget.icon, size: 18, color: Colors.white),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Slide right anywhere on the screen to go back.
+class SwipeToClose extends StatefulWidget {
+  final bool enabled;
+  final Widget child;
+
+  const SwipeToClose({super.key, this.enabled = true, required this.child});
+
+  @override
+  State<SwipeToClose> createState() => _SwipeToCloseState();
+}
+
+class _SwipeToCloseState extends State<SwipeToClose> {
+  static const double _distance = 70; // how far the finger must slide
+
+  final ValueNotifier<Offset?> _finger = ValueNotifier<Offset?>(null);
+  Offset? _start;
+  Duration _startTime = Duration.zero;
+
+  @override
+  void dispose() {
+    _finger.dispose();
+    super.dispose();
+  }
+
+  void _cancel() {
+    _start = null;
+    _finger.value = null;
+  }
+
+  void _onPointerDown(PointerDownEvent e) {
+    _cancel();
+    if (!widget.enabled) return;
+    _start = e.position;
+    _startTime = e.timeStamp;
+  }
+
+  void _onPointerMove(PointerMoveEvent e) {
+    final start = _start;
+    if (start == null || !widget.enabled) return;
+
+    final d = e.position - start;
+
+    // Up/down is scrolling, left is not a close swipe.
+    if (d.dx < -20 || (d.dy.abs() > 20 && d.dy.abs() > d.dx)) {
+      _cancel();
+      return;
+    }
+
+    // Held first, then moved: that is press-and-slide, not a swipe.
+    if (_finger.value == null &&
+        e.timeStamp - _startTime > const Duration(milliseconds: 400)) {
+      _cancel();
+      return;
+    }
+
+    if (d.dx > 12) _finger.value = e.localPosition;
+
+    if (d.dx >= _distance && d.dx >= d.dy.abs() * 2) {
+      _cancel();
+      HapticFeedback.lightImpact();
+      Navigator.maybePop(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: _onPointerDown,
+      onPointerMove: _onPointerMove,
+      onPointerUp: (_) => _cancel(),
+      onPointerCancel: (_) => _cancel(),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          widget.child,
+          ValueListenableBuilder<Offset?>(
+            valueListenable: _finger,
+            builder: (context, pos, _) {
+              if (pos == null) return const SizedBox.shrink();
+              return Positioned(
+                left: pos.dx + 12,
+                top: pos.dy - 18,
                 child: const IgnorePointer(
                   child: CircleAvatar(
                     radius: 18,
                     backgroundColor: Color(0xFF2878D0),
                     child: Icon(
-                      Icons.photo_library_outlined,
+                      Icons.arrow_forward,
                       size: 18,
                       color: Colors.white,
                     ),

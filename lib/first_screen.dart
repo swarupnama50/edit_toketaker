@@ -47,7 +47,8 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
   // ===== In-app keyboard (NEW) =====
   final KeyboardTalkback _talkback = KeyboardTalkback();
-  bool _useCustomKeyboard = true; // default ON
+  // Num and amount boxes always use the app keyboard.
+  static const bool _useCustomKeyboard = true;
   final ValueNotifier<bool> _customKbVisible = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _kbAmountMode = ValueNotifier<bool>(false);
 
@@ -711,11 +712,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       MaterialPageRoute(
         builder:
             (_) => SettingsScreen(
-              appKeyboard: _useCustomKeyboard,
-              onAppKeyboardChanged: (value) {
-                setState(() => _useCustomKeyboard = value);
-                _updateCustomKeyboardVisibility();
-              },
               talkback: _talkback.enabled,
               onTalkbackChanged: _talkback.setEnabled,
               onAutoTrChanged: _checkAutoTrSchedule,
@@ -1182,7 +1178,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     final prefs = await SharedPreferences.getInstance();
     final savedMode = prefs.getBool('isTRMode') ?? false;
 
-    _useCustomKeyboard = prefs.getBool(SettingsKeys.customKeyboard) ?? true;
     _talkback.enabled =
         prefs.getBool(SettingsKeys.keyboardTalkback) ??
         SettingsKeys.keyboardTalkbackDefault;

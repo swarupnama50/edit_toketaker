@@ -12,6 +12,8 @@ import 'package:token_taker/vault.dart';
 import 'package:token_taker/vault_backup.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:token_taker/auto_encrypt.dart';
+import 'package:token_taker/edge_swipe.dart';
+import 'package:token_taker/settings_screen.dart';
 
 /// Smooth fade when opening the viewer.
 Route<T> _fadeRoute<T>(Widget page) {
@@ -169,6 +171,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   bool _inTrash = false;
   bool _autoBusy = false;
   bool _keyHintShown = false;
+  bool _swipeEnabled = false;
 
   final ScrollController _scroll = ScrollController();
   final GlobalKey _listKey = GlobalKey();
@@ -209,6 +212,13 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     _sort(_receipts);
 
     _loadTotals();
+
+    SharedPreferences.getInstance().then((prefs) {
+      if (!mounted) return;
+      setState(() {
+        _swipeEnabled = prefs.getBool(SettingsKeys.edgeSwipeGallery) ?? true;
+      });
+    });
 
     _reloadSaved().then((_) {
       if (mounted) _loadTrash();
@@ -1471,65 +1481,71 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
           });
         }
       },
-      child: Scaffold(
-        backgroundColor: _inTrash ? const Color(0xFFFDECEC) : null,
-        appBar: AppBar(
-          backgroundColor: _inTrash ? Colors.red.shade700 : null,
-          foregroundColor: _inTrash ? Colors.white : null,
-          leading: leading,
-          title: title,
-          actions: [
-            if (_isSelecting) ...[
-              if (!_inTrash) _encryptButton(),
-              IconButton(
-                tooltip:
-                    _isEverythingSelected
-                        ? 'Deselect all'
-                        : 'Select everything',
-                icon: Icon(
-                  _isEverythingSelected ? Icons.deselect : Icons.select_all,
-                ),
-                onPressed: _toggleSelectEverything,
-              ),
-            ] else if (_inTrash) ...[
-              if (_trash.isNotEmpty)
-                TextButton.icon(
-                  onPressed: _deleteAllForever,
-                  icon: const Icon(Icons.delete_forever, size: 20),
-                  label: const Text('Delete all'),
-                  style: TextButton.styleFrom(foregroundColor: Colors.white),
-                ),
-            ] else ...[
-              _encryptButton(),
-              // Keeps it where it sits in selection mode
-              // (the space of the "Select everything" button).
-              const SizedBox(width: 48),
-            ],
-          ],
-        ),
-        body:
-            _current.isEmpty
-                ? Center(
-                  child: Text(
-                    _inTrash ? 'Trash is empty' : 'No images saved yet',
-                    style: const TextStyle(fontSize: 16, color: Colors.grey),
+      child: EdgeSwipe(
+        enabled: _swipeEnabled && !_isSelecting,
+        icon: Icons.arrow_back,
+        onSwipe: () => Navigator.maybePop(context),
+        child: Scaffold(
+          backgroundColor: _inTrash ? const Color(0xFFFDECEC) : null,
+          appBar: AppBar(
+            backgroundColor: _inTrash ? Colors.red.shade700 : null,
+            foregroundColor: _inTrash ? Colors.white : null,
+            leading: leading,
+            title: title,
+            actions: [
+              if (_isSelecting) ...[
+                if (!_inTrash) _encryptButton(),
+                IconButton(
+                  tooltip:
+                      _isEverythingSelected
+                          ? 'Deselect all'
+                          : 'Select everything',
+                  icon: Icon(
+                    _isEverythingSelected ? Icons.deselect : Icons.select_all,
                   ),
-                )
-                : ListView(
-                  key: _listKey,
-                  controller: _scroll,
-                  children: [
-                    for (final t in orderedTitles)
-                      _buildDateSection(t, groups[t]!),
-                    const SizedBox(height: 8),
-                  ],
+                  onPressed: _toggleSelectEverything,
                 ),
-        // The bar slides in and out smoothly.
-        bottomNavigationBar: AnimatedSize(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
-          alignment: Alignment.topCenter,
-          child: _isSelecting ? _buildSelectionBar() : const SizedBox.shrink(),
+              ] else if (_inTrash) ...[
+                if (_trash.isNotEmpty)
+                  TextButton.icon(
+                    onPressed: _deleteAllForever,
+                    icon: const Icon(Icons.delete_forever, size: 20),
+                    label: const Text('Delete all'),
+                    style: TextButton.styleFrom(foregroundColor: Colors.white),
+                  ),
+              ] else ...[
+                _encryptButton(),
+                // Keeps it where it sits in selection mode
+                // (the space of the "Select everything" button).
+                const SizedBox(width: 48),
+              ],
+            ],
+          ),
+          body:
+              _current.isEmpty
+                  ? Center(
+                    child: Text(
+                      _inTrash ? 'Trash is empty' : 'No images saved yet',
+                      style: const TextStyle(fontSize: 16, color: Colors.grey),
+                    ),
+                  )
+                  : ListView(
+                    key: _listKey,
+                    controller: _scroll,
+                    children: [
+                      for (final t in orderedTitles)
+                        _buildDateSection(t, groups[t]!),
+                      const SizedBox(height: 8),
+                    ],
+                  ),
+          // The bar slides in and out smoothly.
+          bottomNavigationBar: AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+            alignment: Alignment.topCenter,
+            child:
+                _isSelecting ? _buildSelectionBar() : const SizedBox.shrink(),
+          ),
         ),
       ),
     );
