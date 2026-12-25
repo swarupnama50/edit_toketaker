@@ -52,7 +52,7 @@ class ThermalPrinterService {
 
   static Future<bool> loadLengthOn() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_lengthOnKey) ?? true;
+    return prefs.getBool(_lengthOnKey) ?? false;
   }
 
   static Future<void> saveLengthOn(bool on) async {
