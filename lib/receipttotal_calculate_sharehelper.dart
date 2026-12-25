@@ -155,9 +155,9 @@ class ShareHelper {
   static const String numberKey = 'share_whatsapp_number';
   static const String captionKey = 'share_with_caption';
 
-  // Defaults: 1 = Normal share, caption off.
+  // Defaults: 1 = Normal share, caption on.
   static const int defaultMode = 1;
-  static const bool defaultCaption = false;
+  static const bool defaultCaption = true;
 
   /// Digits only. A 10-digit number gets the India code (91).
   static String cleanNumber(String raw) {

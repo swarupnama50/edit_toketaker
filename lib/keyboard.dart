@@ -1,4 +1,81 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+
+/// Speaks numbers and amounts typed on the app keyboard.
+class KeyboardTalkback {
+  final FlutterTts _tts = FlutterTts();
+  bool enabled = false;
+
+  static const List<String> _words = [
+    'zero',
+    'one',
+    'two',
+    'three',
+    'four',
+    'five',
+    'six',
+    'seven',
+    'eight',
+    'nine',
+  ];
+
+  Future<void> init() async {
+    await _tts.setLanguage('en-US');
+    await _tts.setSpeechRate(0.5);
+    await _tts.setVolume(1.0);
+  }
+
+  void setEnabled(bool value) {
+    enabled = value;
+    if (!value) stop(); // cut off anything still being spoken
+  }
+
+  void stop() => _tts.stop();
+
+  // Stops anything still being spoken first.
+  Future<void> say(String text) async {
+    if (!enabled) return;
+    await _tts.stop();
+    await _tts.speak(text);
+  }
+
+  // Num box: talk only after a complete number.
+  void speakNum(String value) {
+    final v = value.trim().toUpperCase();
+
+    if (v == 'AP') {
+      say('All pair');
+    } else if (v == 'HP') {
+      say('Half Pair');
+    } else if (RegExp(r'^\d{2}V$').hasMatch(v)) {
+      say('value');
+    } else if (RegExp(r'^\dH$').hasMatch(v)) {
+      say('${v[0]} House');
+    } else if (RegExp(r'^\dE$').hasMatch(v)) {
+      say('${v[0]} Ending');
+    } else if (RegExp(r'^(\d)\1$').hasMatch(v)) {
+      say('double ${_words[int.parse(v[0])]}'); // 00 -> double zero
+    } else if (RegExp(r'^\d{2}$').hasMatch(v)) {
+      say(v.startsWith('0') ? 'zero ${v[1]}' : '${int.parse(v)}');
+    }
+    // A single digit is not spoken.
+  }
+
+  // Amount boxes: of the single digits, only 5 is spoken.
+  void speakAmount(String value) {
+    final v = value.trim().toUpperCase();
+    if (v.isEmpty) return;
+
+    if (v.endsWith('I')) {
+      say('i');
+      return;
+    }
+
+    final n = int.tryParse(v);
+    if (n == null || (v.length == 1 && v != '5')) return;
+    say('$n');
+  }
+}
 
 class NumKeyboardRules {
   NumKeyboardRules._();

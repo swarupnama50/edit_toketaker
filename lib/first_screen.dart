@@ -15,7 +15,6 @@ import 'package:token_taker/top_snack.dart';
 import 'package:token_taker/settings_screen.dart';
 import 'package:token_taker/pastetokendata.dart';
 import 'package:token_taker/draft.dart';
-import 'package:flutter_tts/flutter_tts.dart';
 import 'package:token_taker/device_images.dart';
 import 'package:token_taker/vault.dart';
 
@@ -45,7 +44,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   );
 
   // ===== In-app keyboard (NEW) =====
-  bool _talkbackOn = SettingsKeys.keyboardTalkbackDefault;
+  final KeyboardTalkback _talkback = KeyboardTalkback();
   bool _useCustomKeyboard = true; // default ON
   final ValueNotifier<bool> _customKbVisible = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _kbAmountMode = ValueNotifier<bool>(false);
@@ -262,73 +261,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     return srControllers[i];
   }
 
-  // ===== Talkback for the app keyboard =====
-  final FlutterTts _tts = FlutterTts();
-
-  Future<void> _initTts() async {
-    await _tts.setLanguage('en-US');
-    await _tts.setSpeechRate(0.5);
-    await _tts.setVolume(1.0);
-  }
-
-  // Speak text (stops anything still being spoken first).
-  Future<void> _say(String text) async {
-    if (!_talkbackOn) return;
-    await _tts.stop();
-    await _tts.speak(text);
-  }
-
-  // Num box: talk only after a complete number.
-  //   25   -> "twenty five"      (single digits are silent)
-  //   25V  -> "value"
-  //   2H   -> "2 House"
-  //   2E   -> "2 Ending"
-  //   AP   -> "All pair"
-  //   HP   -> "Half Pair"
-  void _speakNum(String value) {
-    final v = value.trim().toUpperCase();
-
-    if (v == 'AP') {
-      _say('All pair');
-    } else if (v == 'HP') {
-      _say('Half Pair');
-    } else if (RegExp(r'^\d{2}V$').hasMatch(v)) {
-      _say('value');
-    } else if (RegExp(r'^\dH$').hasMatch(v)) {
-      _say('${v[0]} House');
-    } else if (RegExp(r'^\dE$').hasMatch(v)) {
-      _say('${v[0]} Ending');
-    } else if (RegExp(r'^\d{2}$').hasMatch(v)) {
-      final n = int.parse(v);
-      // "05" -> "zero five", otherwise "25" -> "twenty five"
-      _say(v.startsWith('0') ? 'zero ${v[1]}' : '$n');
-    }
-    // A single digit (1, 2, 7 ...) is not spoken.
-  }
-
-  // Amount boxes:
-  //   1 digit  -> only 5 is spoken (1, 2, 7 ... are silent)
-  //   2+ digits -> the full amount so far (10, 11, 15, 20, 28, 100 ...)
-  void _speakAmount(String value) {
-    final v = value.trim().toUpperCase();
-    if (v.isEmpty) return;
-
-    if (v.endsWith('I')) {
-      _say('i');
-      return;
-    }
-
-    final n = int.tryParse(v);
-    if (n == null) return;
-
-    if (v.length == 1) {
-      if (v == '5') _say('5');
-      return;
-    }
-
-    _say('$n');
-  }
-
   void _onKeyboardKey(String key) {
     final f = _focusedField();
     if (f == null) return;
@@ -337,7 +269,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
     // V in an empty Num box fixes the row above (45 -> 45V).
     if (f.type == 'num' && key == 'V' && c.text.isEmpty) {
-      if (_applyVToRowAbove(f.index)) _say('value');
+      if (_applyVToRowAbove(f.index)) _talkback.say('value');
       return;
     }
 
@@ -349,7 +281,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         text: next,
         selection: TextSelection.collapsed(offset: next.length),
       );
-      _speakNum(next);
+      _talkback.speakNum(next);
       _onNumChanged(f.index, next);
     } else {
       final next = AmountKeyboardRules.applyKey(c.text, key);
@@ -359,7 +291,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         text: next,
         selection: TextSelection.collapsed(offset: next.length),
       );
-      _speakAmount(next);
+      _talkback.speakAmount(next);
       _onAmountChanged(f.index, next, f.type == 'fr');
     }
   }
@@ -865,11 +797,8 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                 setState(() => _useCustomKeyboard = value);
                 _updateCustomKeyboardVisibility();
               },
-              talkback: _talkbackOn,
-              onTalkbackChanged: (value) {
-                _talkbackOn = value;
-                if (!value) _tts.stop(); // cut off anything still being spoken
-              },
+              talkback: _talkback.enabled,
+              onTalkbackChanged: _talkback.setEnabled,
               onAutoTrChanged: _checkAutoTrSchedule,
               showMessage: _showAppSnackBar,
             ),
@@ -1315,7 +1244,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     super.initState();
 
     WidgetsBinding.instance.addObserver(this);
-    _initTts();
+    _talkback.init();
     addNewRow();
     _loadMode();
     _refreshDrafts();
@@ -1334,7 +1263,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     final savedMode = prefs.getBool('isTRMode') ?? false;
 
     _useCustomKeyboard = prefs.getBool(SettingsKeys.customKeyboard) ?? true;
-    _talkbackOn =
+    _talkback.enabled =
         prefs.getBool(SettingsKeys.keyboardTalkback) ??
         SettingsKeys.keyboardTalkbackDefault;
     _discountPercent = SettingsKeys.activeDiscount(prefs);
@@ -1765,7 +1694,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
           textInputAction: textInputAction,
           textAlign: textAlign,
           style: TextStyle(
-            fontSize: isNumber ? 23 : 22, // was 21 / 20
+            fontSize: 23,
             height: 1.0, // tight line height keeps the box size the same
             fontWeight: FontWeight.w600,
             color:
@@ -1794,6 +1723,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
             ),
             prefixStyle: const TextStyle(
               fontSize: 19,
+              height: 1.0,
               fontWeight: FontWeight.w500,
               color: Color(0xFF656D78),
             ),
@@ -2712,7 +2642,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     amountRevision.dispose();
     _customKbVisible.dispose();
 
-    _tts.stop();
+    _talkback.stop();
     super.dispose();
   }
 
@@ -2783,7 +2713,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                 return Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (_discountPercent > 0 && _discountMinTotal > 0)
+                    if (_discountPercent > 0) ...[
                       SizedBox(
                         width: 42,
                         child: FittedBox(
@@ -2812,18 +2742,13 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                           ),
                         ),
                       ),
-                    // Line between Limit and % off
-                    if (_discountPercent > 0 &&
-                        _discountMinTotal > 0 &&
-                        getTotalAmount() >= _discountMinTotal)
+                      // Line between Limit and % off
                       Container(
                         width: 1,
                         height: 24,
                         margin: const EdgeInsets.symmetric(horizontal: 4),
                         color: _borderColor,
                       ),
-                    if (_discountPercent > 0 &&
-                        getTotalAmount() >= _discountMinTotal)
                       SizedBox(
                         width: 50,
                         child: FittedBox(
@@ -2837,18 +2762,21 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                                   color: Colors.blueGrey,
                                 ),
                               ),
-                              Text(
-                                '₹${SettingsKeys.afterDiscount(getTotalAmount(), _discountPercent)}',
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF2E7D32),
+                              // Price only after the total reaches the limit.
+                              if (getTotalAmount() >= _discountMinTotal)
+                                Text(
+                                  '₹${SettingsKeys.afterDiscount(getTotalAmount(), _discountPercent)}',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF2E7D32),
+                                  ),
                                 ),
-                              ),
                             ],
                           ),
                         ),
                       ),
+                    ],
                     SizedBox(
                       width: 34,
                       height: 34,
