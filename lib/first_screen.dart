@@ -1722,27 +1722,23 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _openSavedReceipts() async {
+  bool _openingGallery = false;
+
+  Future<List<File>> _loadGalleryFiles() async {
+    // Let the gallery screen appear first.
+    await WidgetsBinding.instance.endOfFrame;
+
     // Mark all receipts saved up to now as viewed.
     final prefs = await SharedPreferences.getInstance();
-
     await prefs.setInt(
       _lastGalleryViewedKey,
       DateTime.now().millisecondsSinceEpoch,
     );
-
-    if (mounted) {
-      setState(() {
-        _todayReceiptCount = 0;
-      });
-    }
+    if (mounted) setState(() => _todayReceiptCount = 0);
 
     final appDir = await getApplicationDocumentsDirectory();
     final directory = Directory('${appDir.path}/saved_receipts');
 
-    if (!mounted) return;
-
-    // The folder may not exist yet. Open the screen anyway with an empty list.
     final receipts =
         await directory.exists()
             ? directory
@@ -1752,7 +1748,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                 .toList()
             : <File>[];
 
-    // Device images already copied into the app, so they show at once.
+    // Device images already copied into the app.
     final encrypted = await Vault.names();
     final now = DateTime.now();
     final device =
@@ -1764,21 +1760,44 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
               encrypted.contains(f.path.split(Platform.pathSeparator).last);
         }).toList();
 
-    if (!mounted) return;
+    return [...receipts, ...device];
+  }
 
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder:
-            (context) =>
-                SavedReceiptsScreen(receipts: [...receipts, ...device]),
-      ),
-    );
-
-    if (!mounted) return;
-
-    await _loadTodayReceiptCount();
+  Future<void> _openSavedReceipts() async {
+    if (_openingGallery) return;
+    _openingGallery = true;
     hideKeyboard();
+
+    final files = _loadGalleryFiles();
+
+    try {
+      await Navigator.push(
+        context,
+        PageRouteBuilder(
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+          pageBuilder:
+              (_, _, _) => FutureBuilder<List<File>>(
+                future: files,
+                builder: (_, snapshot) {
+                  if (snapshot.connectionState != ConnectionState.done) {
+                    return Scaffold(
+                      appBar: AppBar(),
+                      body: const Center(child: CircularProgressIndicator()),
+                    );
+                  }
+                  return SavedReceiptsScreen(receipts: snapshot.data ?? []);
+                },
+              ),
+        ),
+      );
+
+      if (!mounted) return;
+      await _loadTodayReceiptCount();
+      hideKeyboard();
+    } finally {
+      _openingGallery = false;
+    }
   }
 
   Future<void> _workingSaveQueue = Future<void>.value();

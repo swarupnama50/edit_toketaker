@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Swipe inward from the right edge of the screen to run [onSwipe].
-/// A gallery icon slides in first.
+/// A small gallery icon follows the finger.
 class EdgeSwipe extends StatefulWidget {
   final bool enabled;
   final Future<void> Function() onSwipe;
@@ -19,18 +19,13 @@ class EdgeSwipe extends StatefulWidget {
   State<EdgeSwipe> createState() => _EdgeSwipeState();
 }
 
-class _EdgeSwipeState extends State<EdgeSwipe>
-    with SingleTickerProviderStateMixin {
+class _EdgeSwipeState extends State<EdgeSwipe> {
   static const MethodChannel _channel = MethodChannel('token_taker/edge');
 
   static const double _zone = 20; // touch must start this close to the edge
-  static const double _distance = 50; // how far the finger must slide
+  static const double _distance = 40; // how far the finger must slide
 
-  late final AnimationController _anim = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 300),
-  );
-
+  final ValueNotifier<Offset?> _finger = ValueNotifier<Offset?>(null);
   Offset? _start;
   bool _busy = false;
   String _sent = '';
@@ -38,7 +33,7 @@ class _EdgeSwipeState extends State<EdgeSwipe>
   @override
   void dispose() {
     _setBackBlocked(false);
-    _anim.dispose();
+    _finger.dispose();
     super.dispose();
   }
 
@@ -51,8 +46,13 @@ class _EdgeSwipeState extends State<EdgeSwipe>
     }
   }
 
-  void _onPointerDown(PointerDownEvent e) {
+  void _cancel() {
     _start = null;
+    _finger.value = null;
+  }
+
+  void _onPointerDown(PointerDownEvent e) {
+    _cancel();
     if (!widget.enabled || _busy) return;
 
     final media = MediaQuery.of(context);
@@ -68,28 +68,31 @@ class _EdgeSwipeState extends State<EdgeSwipe>
     if (start == null) return;
 
     final d = e.position - start;
-    // Sideways only, so scrolling up and down does nothing.
-    if (-d.dx < _distance || -d.dx < d.dy.abs() * 2) return;
 
-    _start = null;
-    _run();
+    // Mostly up/down means scrolling.
+    if (d.dy.abs() > 20 && d.dy.abs() > -d.dx) {
+      _cancel();
+      return;
+    }
+
+    if (-d.dx > 6) _finger.value = e.localPosition;
+
+    if (-d.dx >= _distance && -d.dx >= d.dy.abs() * 2) {
+      _start = null;
+      _run();
+    }
   }
 
   Future<void> _run() async {
-    setState(() => _busy = true);
+    _busy = true;
     HapticFeedback.lightImpact();
 
     try {
-      await _anim.forward(from: 0).orCancel;
-      if (!mounted) return;
-      await widget.onSwipe();
-    } on TickerCanceled {
-      return;
+      final opened = widget.onSwipe(); // opens at once
+      _finger.value = null;
+      await opened;
     } finally {
-      if (mounted) {
-        _anim.reset();
-        setState(() => _busy = false);
-      }
+      _busy = false;
     }
   }
 
@@ -111,45 +114,33 @@ class _EdgeSwipeState extends State<EdgeSwipe>
     return Listener(
       onPointerDown: _onPointerDown,
       onPointerMove: _onPointerMove,
-      onPointerUp: (_) => _start = null,
-      onPointerCancel: (_) => _start = null,
+      onPointerUp: (_) => _cancel(),
+      onPointerCancel: (_) => _cancel(),
       child: Stack(
+        fit: StackFit.expand,
         children: [
           widget.child,
-          if (_busy)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: FadeTransition(
-                  opacity: _anim,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0.4, 0),
-                      end: Offset.zero,
-                    ).animate(
-                      CurvedAnimation(
-                        parent: _anim,
-                        curve: Curves.easeOutCubic,
-                      ),
-                    ),
-                    child: const Center(
-                      child: Material(
-                        color: Color(0xFF2878D0),
-                        shape: CircleBorder(),
-                        elevation: 8,
-                        child: Padding(
-                          padding: EdgeInsets.all(22),
-                          child: Icon(
-                            Icons.photo_library_outlined,
-                            color: Colors.white,
-                            size: 40,
-                          ),
-                        ),
-                      ),
+          ValueListenableBuilder<Offset?>(
+            valueListenable: _finger,
+            builder: (context, pos, _) {
+              if (pos == null) return const SizedBox.shrink();
+              return Positioned(
+                left: pos.dx - 48,
+                top: pos.dy - 18,
+                child: const IgnorePointer(
+                  child: CircleAvatar(
+                    radius: 18,
+                    backgroundColor: Color(0xFF2878D0),
+                    child: Icon(
+                      Icons.photo_library_outlined,
+                      size: 18,
+                      color: Colors.white,
                     ),
                   ),
                 ),
-              ),
-            ),
+              );
+            },
+          ),
         ],
       ),
     );

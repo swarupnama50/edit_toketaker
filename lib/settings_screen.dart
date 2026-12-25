@@ -737,20 +737,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             );
                           },
                         ),
-                        _switchTile(
-                          icon: Icons.swipe_left_outlined,
-                          title: 'Swipe to open gallery',
-                          subtitle:
-                              'Slide inward from the right edge of the first screen.',
-                          value: _edgeSwipe,
-                          onChanged: (value) async {
-                            setState(() => _edgeSwipe = value);
-                            await _prefs.setBool(
-                              SettingsKeys.edgeSwipeGallery,
-                              value,
-                            );
-                          },
-                        ),
                       ],
                     ),
 
@@ -1290,6 +1276,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         ],
                       ),
+
+                    // ---------- GALLERY SWIPE ----------
+                    _card(
+                      icon: Icons.photo_library_outlined,
+                      title: 'Gallery',
+                      children: [
+                        _switchTile(
+                          icon: Icons.swipe_left_outlined,
+                          title: 'Swipe to open gallery',
+                          subtitle:
+                              'Slide inward from the right edge of the first screen.',
+                          value: _edgeSwipe,
+                          onChanged: (value) async {
+                            setState(() => _edgeSwipe = value);
+                            await _prefs.setBool(
+                              SettingsKeys.edgeSwipeGallery,
+                              value,
+                            );
+                          },
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),
