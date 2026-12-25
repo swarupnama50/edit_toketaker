@@ -637,18 +637,32 @@ class _ReceiptView extends StatelessWidget {
     );
   }
 
-  // Label and amount, both right aligned.
-  TableRow _amountLine(String label, String amount, {bool big = false}) {
+  // farLeft: label goes to the left edge. Amounts are always right aligned.
+  Widget _amountLine(
+    String label,
+    String amount, {
+    bool big = false,
+    bool farLeft = false,
+  }) {
     final style = TextStyle(
-      fontSize: big ? 20 : 13,
+      fontSize: big ? (farLeft ? 19 : 20) : 13,
       fontWeight: big ? FontWeight.bold : FontWeight.w500,
       color: Colors.black,
     );
-    Widget cell(String text, double gap) => Padding(
-      padding: EdgeInsets.fromLTRB(gap, 1, 0, 1),
-      child: Text(text, style: style, textAlign: TextAlign.right),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Text(label, style: style),
+          // Pushes Discount / Net Total labels to the same left edge.
+          if (farLeft) const Spacer(),
+          // 12 only for the no-discount Total.
+          SizedBox(width: big && !farLeft ? 12 : 6),
+          Text(amount, style: style),
+        ],
+      ),
     );
-    return TableRow(children: [cell(label, 0), cell(amount, 12)]);
   }
 
   @override
@@ -775,27 +789,21 @@ class _ReceiptView extends StatelessWidget {
                         thickness: 1,
                         color: Colors.black,
                       ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Table(
-                          defaultColumnWidth: const IntrinsicColumnWidth(),
-                          children: [
-                            if (discountPercent > 0) ...[
-                              _amountLine('Total', '₹$totalAmount'),
-                              _amountLine(
-                                'Discount (${SettingsKeys.percentText(discountPercent)}%)',
-                                '−₹${totalAmount - SettingsKeys.afterDiscount(totalAmount, discountPercent)}',
-                              ),
-                              _amountLine(
-                                'Net Total',
-                                '₹${SettingsKeys.afterDiscount(totalAmount, discountPercent)}',
-                                big: true,
-                              ),
-                            ] else
-                              _amountLine('Total', '₹$totalAmount', big: true),
-                          ],
+                      if (discountPercent > 0) ...[
+                        _amountLine('Total', '₹$totalAmount'),
+                        _amountLine(
+                          'Discount (${SettingsKeys.percentText(discountPercent)}%)',
+                          '−₹${totalAmount - SettingsKeys.afterDiscount(totalAmount, discountPercent)}',
+                          farLeft: true,
                         ),
-                      ),
+                        _amountLine(
+                          'Net Total',
+                          '₹${SettingsKeys.afterDiscount(totalAmount, discountPercent)}',
+                          big: true,
+                          farLeft: true,
+                        ),
+                      ] else
+                        _amountLine('Total', '₹$totalAmount', big: true),
                     ],
                   ),
                 ),
