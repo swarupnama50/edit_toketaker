@@ -20,6 +20,7 @@ class SettingsKeys {
   static const int autoTrDefaultMinute = 35;
   static const String clearAfterSave = 'clear_after_save';
   static const String autoEncrypt = 'auto_encrypt_enabled';
+  static const String edgeSwipeGallery = 'edge_swipe_gallery';
   static const bool autoEncryptDefault = false;
   static const String valueSizeLevel = 'value_size_level';
   static const bool clearAfterSaveDefault = true;
@@ -93,6 +94,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   int _valueSize = 0; // 0 = default, +1 bigger, -1 smaller
   bool _discountOn = false;
   bool _autoSaveDraft = true;
+  bool _edgeSwipe = true;
   final TextEditingController _discountController = TextEditingController();
   final TextEditingController _minTotalController = TextEditingController();
 
@@ -210,6 +212,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           SettingsKeys.clearAfterSaveDefault;
       _discountOn = prefs.getBool(SettingsKeys.discountEnabled) ?? false;
       _autoSaveDraft = prefs.getBool(SettingsKeys.autoSaveDraft) ?? true;
+      _edgeSwipe = prefs.getBool(SettingsKeys.edgeSwipeGallery) ?? true;
       final minTotal = prefs.getInt(SettingsKeys.discountMinTotal) ?? 0;
       _minTotalController.text = minTotal > 0 ? '$minTotal' : '';
       _discountController.text = SettingsKeys.percentText(
@@ -730,6 +733,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             setState(() => _clearAfterSave = value);
                             await _prefs.setBool(
                               SettingsKeys.clearAfterSave,
+                              value,
+                            );
+                          },
+                        ),
+                        _switchTile(
+                          icon: Icons.swipe_left_outlined,
+                          title: 'Swipe to open gallery',
+                          subtitle:
+                              'Slide inward from the right edge of the first screen.',
+                          value: _edgeSwipe,
+                          onChanged: (value) async {
+                            setState(() => _edgeSwipe = value);
+                            await _prefs.setBool(
+                              SettingsKeys.edgeSwipeGallery,
                               value,
                             );
                           },

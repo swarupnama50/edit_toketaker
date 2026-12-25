@@ -17,6 +17,8 @@ import 'package:token_taker/pastetokendata.dart';
 import 'package:token_taker/draft.dart';
 import 'package:token_taker/device_images.dart';
 import 'package:token_taker/vault.dart';
+import 'package:token_taker/app_menu.dart';
+import 'package:token_taker/edge_swipe.dart';
 
 class FirstScreen extends StatefulWidget {
   const FirstScreen({super.key});
@@ -602,6 +604,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   int _todayReceiptCount = 0;
   double _discountPercent = 0;
   int _discountMinTotal = 0;
+  bool _edgeSwipe = true;
 
   Future<void> _copyTokenData() async {
     final lines = <String>[];
@@ -702,90 +705,6 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     _scheduleWorkingSave();
   }
 
-  Widget _menuItem(IconData icon, String label, VoidCallback onTap) {
-    return ListTile(
-      dense: true,
-      leading: Icon(icon),
-      title: Text(label, style: const TextStyle(fontSize: 15)),
-      onTap: onTap,
-    );
-  }
-
-  // Stays open until the user taps outside it (or presses Back).
-  void showAppMenu() {
-    showDialog<void>(
-      context: context,
-      barrierColor: Colors.black12,
-      builder:
-          (_) => StatefulBuilder(
-            builder:
-                (context, setMenuState) => SafeArea(
-                  child: Align(
-                    alignment: Alignment.topLeft,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 44, 8, 8),
-                      child: Material(
-                        elevation: 8,
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        clipBehavior: Clip.antiAlias,
-                        child: IntrinsicWidth(
-                          child: SingleChildScrollView(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _menuItem(
-                                  Icons.note_add_outlined,
-                                  'Save Draft',
-                                  _createNewToken,
-                                ),
-                                _menuItem(
-                                  Icons.drafts_outlined,
-                                  'Drafts',
-                                  _openDraftsList,
-                                ),
-                                _menuItem(Icons.copy, 'Copy', _copyTokenData),
-                                _menuItem(
-                                  Icons.calculate_outlined,
-                                  'Values',
-                                  () => Navigator.push(
-                                    this.context,
-                                    MaterialPageRoute(
-                                      builder: (_) => const ValuesScreen(),
-                                    ),
-                                  ),
-                                ),
-                                _menuItem(
-                                  Icons.payment_outlined,
-                                  'Payment',
-                                  () => PaymentDialog.show(this.context),
-                                ),
-                                _menuItem(
-                                  Icons.settings_outlined,
-                                  'Settings',
-                                  showSettingsDialog,
-                                ),
-                                const Divider(height: 1),
-                                _menuItem(
-                                  Icons.swap_horiz,
-                                  isTRMode ? 'TR' : 'FR, SR',
-                                  () {
-                                    _toggleMode();
-                                    setMenuState(() {}); // update the label
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-          ),
-    );
-  }
-
   Future<void> showSettingsDialog() async {
     await Navigator.push(
       context,
@@ -809,6 +728,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     setState(() {
       _discountPercent = SettingsKeys.activeDiscount(prefs);
       _discountMinTotal = prefs.getInt(SettingsKeys.discountMinTotal) ?? 0;
+      _edgeSwipe = prefs.getBool(SettingsKeys.edgeSwipeGallery) ?? true;
     });
   }
 
@@ -1268,6 +1188,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         SettingsKeys.keyboardTalkbackDefault;
     _discountPercent = SettingsKeys.activeDiscount(prefs);
     _discountMinTotal = prefs.getInt(SettingsKeys.discountMinTotal) ?? 0;
+    _edgeSwipe = prefs.getBool(SettingsKeys.edgeSwipeGallery) ?? true;
     if (!mounted) return;
 
     await _restoreWorkingState(savedMode);
@@ -2660,431 +2581,473 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
             ? (screen.height * 0.085).clamp(28.0, 40.0) // landscape
             : (screen.height * 0.055).clamp(36.0, 56.0); // portrait, tablet
 
-    return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: 1.1,
-      child: Scaffold(
-        resizeToAvoidBottomInset: true,
-        backgroundColor: _pageColor,
-        appBar: AppBar(
-          toolbarHeight: 42, // was 56 (default)
-          leadingWidth: 52,
-          leading: IconButton(
-            tooltip: 'Menu',
-            icon: const Icon(Icons.menu, color: _primaryColor),
-            iconSize: 22,
-            padding: EdgeInsets.zero,
-            onPressed: showAppMenu,
-          ),
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.transparent,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          titleSpacing: 8,
-          title: SizedBox(
-            width: _discountPercent > 0 ? 80 : 125,
-            height: 32,
-            child: TextField(
-              controller: nameController,
-              textAlignVertical: TextAlignVertical.center,
-              style: const TextStyle(fontSize: 15),
-              decoration: InputDecoration(
-                hintText: 'Enter name',
-                hintStyle: TextStyle(color: Colors.grey.shade400),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 0,
+    return EdgeSwipe(
+      enabled: _edgeSwipe,
+      onSwipe: _openSavedReceipts,
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.1,
+        child: Scaffold(
+          resizeToAvoidBottomInset: true,
+          backgroundColor: _pageColor,
+          appBar: AppBar(
+            toolbarHeight: 42, // was 56 (default)
+            leadingWidth: 52,
+            leading: AppMenuButton(
+              color: _primaryColor,
+              onOpen: hideKeyboard,
+              items: [
+                AppMenuItem(
+                  Icons.note_add_outlined,
+                  'Save Draft',
+                  _createNewToken,
                 ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: Color(0xFFE3E6EB)),
+                AppMenuItem(Icons.drafts_outlined, 'Drafts', _openDraftsList),
+                AppMenuItem(Icons.copy, 'Copy', _copyTokenData),
+                AppMenuItem(
+                  Icons.calculate_outlined,
+                  'Values',
+                  () => Navigator.push(
+                    this.context,
+                    MaterialPageRoute(builder: (_) => const ValuesScreen()),
+                  ),
                 ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: Color(0xFF9CC3EA)),
+                AppMenuItem(
+                  Icons.payment_outlined,
+                  'Payment',
+                  () => PaymentDialog.show(this.context),
                 ),
-                isDense: true,
+                AppMenuItem(
+                  Icons.settings_outlined,
+                  'Settings',
+                  showSettingsDialog,
+                ),
+                AppMenuItem(
+                  Icons.swap_horiz,
+                  isTRMode ? 'TR' : 'FR, SR',
+                  _toggleMode,
+                  dividerAbove: true,
+                ),
+              ],
+            ),
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            titleSpacing: 8,
+            title: SizedBox(
+              width: _discountPercent > 0 ? 80 : 125,
+              height: 32,
+              child: TextField(
+                controller: nameController,
+                textAlignVertical: TextAlignVertical.center,
+                style: const TextStyle(fontSize: 15),
+                decoration: InputDecoration(
+                  hintText: 'Enter name',
+                  hintStyle: TextStyle(color: Colors.grey.shade400),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 0,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: Color(0xFFE3E6EB)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: Color(0xFF9CC3EA)),
+                  ),
+                  isDense: true,
+                ),
               ),
             ),
-          ),
-          actions: [
-            ValueListenableBuilder<int>(
-              valueListenable: amountRevision,
-              builder: (context, _, child) {
-                return Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_discountPercent > 0) ...[
-                      SizedBox(
-                        width: 42,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Column(
-                            children: [
-                              const Text(
-                                'Limit',
-                                style: TextStyle(
-                                  fontSize: 9,
-                                  color: Colors.blueGrey,
-                                ),
-                              ),
-                              Text(
-                                '₹$_discountMinTotal',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color:
-                                      getTotalAmount() >= _discountMinTotal
-                                          ? const Color(0xFF2E7D32)
-                                          : Colors.orange.shade800,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      // Line between Limit and % off
-                      Container(
-                        width: 1,
-                        height: 24,
-                        margin: const EdgeInsets.symmetric(horizontal: 4),
-                        color: _borderColor,
-                      ),
-                      SizedBox(
-                        width: 50,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Column(
-                            children: [
-                              Text(
-                                '${SettingsKeys.percentText(_discountPercent)}% off',
-                                style: const TextStyle(
-                                  fontSize: 9,
-                                  color: Colors.blueGrey,
-                                ),
-                              ),
-                              // Price only after the total reaches the limit.
-                              if (getTotalAmount() >= _discountMinTotal)
-                                Text(
-                                  '₹${SettingsKeys.afterDiscount(getTotalAmount(), _discountPercent)}',
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF2E7D32),
+            actions: [
+              ValueListenableBuilder<int>(
+                valueListenable: amountRevision,
+                builder: (context, _, child) {
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_discountPercent > 0) ...[
+                        SizedBox(
+                          width: 42,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Column(
+                              children: [
+                                const Text(
+                                  'Limit',
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    color: Colors.blueGrey,
                                   ),
                                 ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                    SizedBox(
-                      width: 34,
-                      height: 34,
-                      child: IconButton(
-                        tooltip: 'Undo',
-                        focusNode: _undoFocus,
-                        onPressed:
-                            (_undoStack.isNotEmpty || _historyTimer != null)
-                                ? _undo
-                                : null,
-                        icon: const Icon(Icons.undo),
-                        iconSize: 22,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 34,
-                      height: 34,
-                      child: IconButton(
-                        tooltip: 'Redo',
-                        focusNode: _redoFocus,
-                        onPressed: _redoStack.isNotEmpty ? _redo : null,
-                        icon: const Icon(Icons.redo),
-                        iconSize: 22,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                );
-              },
-            ),
-          ],
-        ),
-        body: SafeArea(
-          top: false,
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 600),
-              child: Column(
-                children: [
-                  Container(
-                    color: const Color(0xFFE6F0FB),
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Center(
-                            child: Text(
-                              'Num(${numControllers.where((c) => c.text.trim().isNotEmpty).length})',
-                              style: _headerStyle,
+                                Text(
+                                  '₹$_discountMinTotal',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color:
+                                        getTotalAmount() >= _discountMinTotal
+                                            ? const Color(0xFF2E7D32)
+                                            : Colors.orange.shade800,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                        const SizedBox(width: 3),
-
-                        if (!isTRMode) ...[
-                          const Expanded(
-                            child: Center(
-                              child: Text('FR', style: _headerStyle),
-                            ),
-                          ),
-                          const SizedBox(width: 3),
-                        ],
-
-                        Expanded(
-                          child: Center(
-                            child: Text(
-                              isTRMode ? 'TR' : 'SR',
-                              style: _headerStyle,
+                        // Line between Limit and % off
+                        Container(
+                          width: 1,
+                          height: 24,
+                          margin: const EdgeInsets.symmetric(horizontal: 4),
+                          color: _borderColor,
+                        ),
+                        SizedBox(
+                          width: 50,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Column(
+                              children: [
+                                Text(
+                                  '${SettingsKeys.percentText(_discountPercent)}% off',
+                                  style: const TextStyle(
+                                    fontSize: 9,
+                                    color: Colors.blueGrey,
+                                  ),
+                                ),
+                                // Price only after the total reaches the limit.
+                                if (getTotalAmount() >= _discountMinTotal)
+                                  Text(
+                                    '₹${SettingsKeys.afterDiscount(getTotalAmount(), _discountPercent)}',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF2E7D32),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                         ),
                       ],
-                    ),
-                  ),
-
-                  Expanded(
-                    child: ListView.builder(
-                      controller: _listScroll,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      itemCount: sortedIndexes.length,
-                      itemBuilder:
-                          (context, index) => buildRow(sortedIndexes[index]),
-                    ),
-                  ),
-
-                  ValueListenableBuilder<int>(
-                    valueListenable: amountRevision,
-                    builder: (context, _, child) {
-                      return Container(
-                        key: _bottomBarKey,
-                        padding: const EdgeInsets.only(
-                          left: 8,
-                          right: 0,
-                          top: 2,
-                          bottom: 2,
+                      SizedBox(
+                        width: 34,
+                        height: 34,
+                        child: IconButton(
+                          tooltip: 'Undo',
+                          focusNode: _undoFocus,
+                          onPressed:
+                              (_undoStack.isNotEmpty || _historyTimer != null)
+                                  ? _undo
+                                  : null,
+                          icon: const Icon(Icons.undo),
+                          iconSize: 22,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
                         ),
-                        decoration: const BoxDecoration(
-                          color: Colors.white,
-                          border: Border(
-                            top: BorderSide(color: Color(0xFFE0E3E8)),
+                      ),
+                      SizedBox(
+                        width: 34,
+                        height: 34,
+                        child: IconButton(
+                          tooltip: 'Redo',
+                          focusNode: _redoFocus,
+                          onPressed: _redoStack.isNotEmpty ? _redo : null,
+                          icon: const Icon(Icons.redo),
+                          iconSize: 22,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+          body: SafeArea(
+            top: false,
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 600),
+                child: Column(
+                  children: [
+                    Container(
+                      color: const Color(0xFFE6F0FB),
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Center(
+                              child: Text(
+                                'Num(${numControllers.where((c) => c.text.trim().isNotEmpty).length})',
+                                style: _headerStyle,
+                              ),
+                            ),
                           ),
-                        ),
-                        child: SizedBox(
-                          height: 40,
-                          child: Row(
-                            children: [
-                              // Gallery
-                              Expanded(
-                                child: IconButton(
-                                  tooltip: 'Tokens',
-                                  onPressed: _openSavedReceipts,
-                                  icon: Stack(
-                                    clipBehavior: Clip.none,
-                                    children: [
-                                      const Icon(Icons.photo_library_outlined),
-                                      if (_todayReceiptCount > 0)
-                                        Positioned(
-                                          right: -9,
-                                          top: -7,
-                                          child: Container(
-                                            padding: const EdgeInsets.all(3),
-                                            constraints: const BoxConstraints(
-                                              minWidth: 17,
-                                              minHeight: 17,
-                                            ),
-                                            decoration: const BoxDecoration(
-                                              color: Colors.red,
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: Text(
-                                              '$_todayReceiptCount',
-                                              textAlign: TextAlign.center,
-                                              style: const TextStyle(
-                                                color: Colors.white,
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.bold,
+                          const SizedBox(width: 3),
+
+                          if (!isTRMode) ...[
+                            const Expanded(
+                              child: Center(
+                                child: Text('FR', style: _headerStyle),
+                              ),
+                            ),
+                            const SizedBox(width: 3),
+                          ],
+
+                          Expanded(
+                            child: Center(
+                              child: Text(
+                                isTRMode ? 'TR' : 'SR',
+                                style: _headerStyle,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    Expanded(
+                      child: ListView.builder(
+                        controller: _listScroll,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        itemCount: sortedIndexes.length,
+                        itemBuilder:
+                            (context, index) => buildRow(sortedIndexes[index]),
+                      ),
+                    ),
+
+                    ValueListenableBuilder<int>(
+                      valueListenable: amountRevision,
+                      builder: (context, _, child) {
+                        return Container(
+                          key: _bottomBarKey,
+                          padding: const EdgeInsets.only(
+                            left: 8,
+                            right: 0,
+                            top: 2,
+                            bottom: 2,
+                          ),
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            border: Border(
+                              top: BorderSide(color: Color(0xFFE0E3E8)),
+                            ),
+                          ),
+                          child: SizedBox(
+                            height: 40,
+                            child: Row(
+                              children: [
+                                // Gallery
+                                Expanded(
+                                  child: IconButton(
+                                    tooltip: 'Tokens',
+                                    onPressed: _openSavedReceipts,
+                                    icon: Stack(
+                                      clipBehavior: Clip.none,
+                                      children: [
+                                        const Icon(
+                                          Icons.photo_library_outlined,
+                                        ),
+                                        if (_todayReceiptCount > 0)
+                                          Positioned(
+                                            right: -9,
+                                            top: -7,
+                                            child: Container(
+                                              padding: const EdgeInsets.all(3),
+                                              constraints: const BoxConstraints(
+                                                minWidth: 17,
+                                                minHeight: 17,
+                                              ),
+                                              decoration: const BoxDecoration(
+                                                color: Colors.red,
+                                                shape: BoxShape.circle,
+                                              ),
+                                              child: Text(
+                                                '$_todayReceiptCount',
+                                                textAlign: TextAlign.center,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                    ],
-                                  ),
-                                  iconSize: 25,
-                                  padding: EdgeInsets.zero,
-                                ),
-                              ),
-
-                              // Clear All
-                              Expanded(
-                                child: IconButton(
-                                  tooltip: 'Clear all',
-                                  onPressed: _confirmClearAll,
-                                  icon: const Icon(
-                                    Icons.delete_outline,
-                                    color: Colors.red,
-                                  ),
-                                  iconSize: 25,
-                                  padding: EdgeInsets.zero,
-                                ),
-                              ),
-
-                              // Paste
-                              Expanded(
-                                child: IconButton(
-                                  tooltip: 'Paste token rows',
-                                  onPressed: pasteTokenData,
-                                  icon: const Icon(Icons.content_paste),
-                                  iconSize: 25,
-                                  padding: EdgeInsets.zero,
-                                ),
-                              ),
-
-                              // Total
-                              Expanded(
-                                child: Center(
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Text(
-                                          'Total',
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w600,
-                                            color: Colors.blueGrey,
-                                            height: 1,
-                                          ),
-                                        ),
-                                        Text(
-                                          '₹ ${getTotalAmount()}',
-                                          style: const TextStyle(
-                                            fontSize: 19,
-                                            fontWeight: FontWeight.bold,
-                                            color: Color.fromARGB(
-                                              221,
-                                              1,
-                                              0,
-                                              87,
-                                            ),
-                                            height: 1.1,
-                                          ),
-                                        ),
                                       ],
                                     ),
+                                    iconSize: 25,
+                                    padding: EdgeInsets.zero,
                                   ),
                                 ),
-                              ),
 
-                              // Next
-                              Padding(
-                                padding: const EdgeInsets.only(left: 6),
-                                child: SizedBox(
-                                  width:
-                                      84, // change this number to make it wider or shorter
-                                  height: 40,
-                                  child: ElevatedButton(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: Colors.blue,
-                                      foregroundColor: Colors.white,
-                                      disabledBackgroundColor: Colors.grey,
-                                      disabledForegroundColor: Colors.white,
-                                      elevation: 1,
-                                      padding: EdgeInsets.zero,
-                                      shape: const RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.horizontal(
-                                          left: Radius.circular(12),
-                                        ),
+                                // Clear All
+                                Expanded(
+                                  child: IconButton(
+                                    tooltip: 'Clear all',
+                                    onPressed: _confirmClearAll,
+                                    icon: const Icon(
+                                      Icons.delete_outline,
+                                      color: Colors.red,
+                                    ),
+                                    iconSize: 25,
+                                    padding: EdgeInsets.zero,
+                                  ),
+                                ),
+
+                                // Paste
+                                Expanded(
+                                  child: IconButton(
+                                    tooltip: 'Paste token rows',
+                                    onPressed: pasteTokenData,
+                                    icon: const Icon(Icons.content_paste),
+                                    iconSize: 25,
+                                    padding: EdgeInsets.zero,
+                                  ),
+                                ),
+
+                                // Total
+                                Expanded(
+                                  child: Center(
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Text(
+                                            'Total',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w600,
+                                              color: Colors.blueGrey,
+                                              height: 1,
+                                            ),
+                                          ),
+                                          Text(
+                                            '₹ ${getTotalAmount()}',
+                                            style: const TextStyle(
+                                              fontSize: 19,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color.fromARGB(
+                                                221,
+                                                1,
+                                                0,
+                                                87,
+                                              ),
+                                              height: 1.1,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                    onPressed: canProceed() ? _saveToken : null,
-                                    child:
-                                        _saving
-                                            ? const SizedBox(
-                                              width: 20,
-                                              height: 20,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2,
-                                                color: Colors.white,
-                                              ),
-                                            )
-                                            : const Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(Icons.save_alt, size: 20),
-                                                SizedBox(width: 4),
-                                                Text(
-                                                  'Save',
-                                                  style: TextStyle(
-                                                    fontSize: 14,
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
                                   ),
                                 ),
-                              ),
-                            ],
+
+                                // Next
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 6),
+                                  child: SizedBox(
+                                    width:
+                                        84, // change this number to make it wider or shorter
+                                    height: 40,
+                                    child: ElevatedButton(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: Colors.blue,
+                                        foregroundColor: Colors.white,
+                                        disabledBackgroundColor: Colors.grey,
+                                        disabledForegroundColor: Colors.white,
+                                        elevation: 1,
+                                        padding: EdgeInsets.zero,
+                                        shape: const RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.horizontal(
+                                            left: Radius.circular(12),
+                                          ),
+                                        ),
+                                      ),
+                                      onPressed:
+                                          canProceed() ? _saveToken : null,
+                                      child:
+                                          _saving
+                                              ? const SizedBox(
+                                                width: 20,
+                                                height: 20,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: Colors.white,
+                                                    ),
+                                              )
+                                              : const Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    Icons.save_alt,
+                                                    size: 20,
+                                                  ),
+                                                  SizedBox(width: 4),
+                                                  Text(
+                                                    'Save',
+                                                    style: TextStyle(
+                                                      fontSize: 14,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      );
-                    },
-                  ),
+                        );
+                      },
+                    ),
 
-                  // ===== In-app keyboard with Android Back handling =====
-                  ListenableBuilder(
-                    listenable: Listenable.merge([
-                      _customKbVisible,
-                      _kbAmountMode,
-                    ]),
-                    builder: (context, _) {
-                      final keyboardVisible = _customKbVisible.value;
+                    // ===== In-app keyboard with Android Back handling =====
+                    ListenableBuilder(
+                      listenable: Listenable.merge([
+                        _customKbVisible,
+                        _kbAmountMode,
+                      ]),
+                      builder: (context, _) {
+                        final keyboardVisible = _customKbVisible.value;
 
-                      return PopScope(
-                        canPop: !keyboardVisible,
-                        onPopInvokedWithResult: (didPop, result) {
-                          if (!didPop && keyboardVisible) {
-                            _customKbVisible.value = false;
-                            FocusManager.instance.primaryFocus?.unfocus();
-                          }
-                        },
-                        child:
-                            keyboardVisible
-                                ? AppKeyboard(
-                                  keyHeight: keyHeight,
-                                  primaryColor: _primaryColor,
-                                  amountMode: _kbAmountMode.value,
-                                  onKey: _onKeyboardKey,
-                                  onBackspace: _onKeyboardBackspace,
-                                  onSpace: _onKeyboardSpace,
-                                  onEnter: _onKeyboardEnter,
-                                )
-                                : const SizedBox.shrink(),
-                      );
-                    },
-                  ),
-                ],
-              ), // Column
-            ), // ConstrainedBox
-          ), // Align
-        ), // SafeArea
-      ), // Scaffold
+                        return PopScope(
+                          canPop: !keyboardVisible,
+                          onPopInvokedWithResult: (didPop, result) {
+                            if (!didPop && keyboardVisible) {
+                              _customKbVisible.value = false;
+                              FocusManager.instance.primaryFocus?.unfocus();
+                            }
+                          },
+                          child:
+                              keyboardVisible
+                                  ? AppKeyboard(
+                                    keyHeight: keyHeight,
+                                    primaryColor: _primaryColor,
+                                    amountMode: _kbAmountMode.value,
+                                    onKey: _onKeyboardKey,
+                                    onBackspace: _onKeyboardBackspace,
+                                    onSpace: _onKeyboardSpace,
+                                    onEnter: _onKeyboardEnter,
+                                  )
+                                  : const SizedBox.shrink(),
+                        );
+                      },
+                    ),
+                  ],
+                ), // Column
+              ), // ConstrainedBox
+            ), // Align
+          ), // SafeArea
+        ), // Scaffold
+      ),
     ); // MediaQuery
   }
 }

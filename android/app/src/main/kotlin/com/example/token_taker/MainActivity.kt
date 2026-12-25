@@ -16,7 +16,32 @@ class MainActivity : FlutterActivity() {
     private val printerChannel = "token_taker/btprinter"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine)
+super.configureFlutterEngine(flutterEngine)
+
+        io.flutter.plugin.common.MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger, "token_taker/edge"
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "set") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val view = window.decorView
+                val on = call.arguments == true
+                view.post {
+                    val d = resources.displayMetrics.density
+                    val h = (200 * d).toInt()
+                    val top = (view.height - h) / 2
+                    view.systemGestureExclusionRects =
+                        if (on) listOf(
+                            android.graphics.Rect(
+                                view.width - (40 * d).toInt(), top, view.width, top + h
+                            )
+                        ) else emptyList()
+                }
+            }
+            result.success(null)
+        }
                 var buzz: android.media.AudioTrack? = null
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "token_taker/buzz")
             .setMethodCallHandler { call, result ->
