@@ -30,6 +30,89 @@ Route<T> _fadeRoute<T>(Widget page) {
   );
 }
 
+/// Tells whether TR mode was on at a given time.
+class TrHistory {
+  static const String _key = 'tr_mode_history';
+
+  static List<({DateTime at, bool on, bool ends})> _log = [];
+  static bool _autoOn = SettingsKeys.autoTrDefaultEnabled;
+  static int _startMinutes =
+      SettingsKeys.autoTrDefaultHour * 60 + SettingsKeys.autoTrDefaultMinute;
+
+  /// Call this every time TR mode is switched on or off.
+  /// Saved as time:on:ends. "ends" means the app will switch it off at 7 PM.
+  static Future<void> record(bool on, {bool onlyIfEmpty = false}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList(_key) ?? [];
+    if (onlyIfEmpty && list.isNotEmpty) return;
+
+    final ends = on && (prefs.getBool(SettingsKeys.autoTrPendingOff) ?? false);
+    list.add(
+      '${DateTime.now().millisecondsSinceEpoch}:${on ? 1 : 0}:${ends ? 1 : 0}',
+    );
+    if (list.length > 500) list.removeRange(0, list.length - 500);
+    await prefs.setStringList(_key, list);
+    await load();
+  }
+
+  static Future<void> load() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    _autoOn =
+        prefs.getBool(SettingsKeys.autoTrEnabled) ??
+        SettingsKeys.autoTrDefaultEnabled;
+    _startMinutes =
+        (prefs.getInt(SettingsKeys.autoTrHour) ??
+                SettingsKeys.autoTrDefaultHour) *
+            60 +
+        (prefs.getInt(SettingsKeys.autoTrMinute) ??
+            SettingsKeys.autoTrDefaultMinute);
+
+    _log = [
+      for (final entry in prefs.getStringList(_key) ?? <String>[])
+        (
+          at: DateTime.fromMillisecondsSinceEpoch(
+            int.parse(entry.split(':').first),
+          ),
+          on: entry.split(':')[1] == '1',
+          ends: entry.split(':')[2] == '1',
+        ),
+    ];
+  }
+
+  static DateTime _at(DateTime day, int minutes) =>
+      DateTime(day.year, day.month, day.day, minutes ~/ 60, minutes % 60);
+
+  static bool wasOn(DateTime time) {
+    // The last switch made at or before this time.
+    ({DateTime at, bool on, bool ends})? last;
+    for (final e in _log) {
+      if (!e.at.isAfter(time)) last = e;
+    }
+
+    // Inside the auto window TR is on, even if the app was closed,
+    // unless it was switched by hand after the start time.
+    final start = _at(time, _startMinutes);
+    final end = _at(time, SettingsKeys.autoTrEndMinutes);
+    if (_autoOn && !time.isBefore(start) && time.isBefore(end)) {
+      if (last == null || last.at.isBefore(start)) return true;
+      return last.on;
+    }
+
+    if (last == null || !last.on) return false;
+
+    // Switched on by hand: stays on until switched off.
+    if (!last.ends) return true;
+
+    // Auto TR session: ends at the next 7:00 PM, even if the app was closed.
+    var off = _at(last.at, SettingsKeys.autoTrEndMinutes);
+    if (!off.isAfter(last.at)) {
+      off = DateTime(off.year, off.month, off.day + 1, off.hour, off.minute);
+    }
+    return time.isBefore(off);
+  }
+}
+
 /// Folders for saved and trashed receipts.
 class ReceiptStorage {
   static Future<Directory> _folder(String name) async {
@@ -259,7 +342,12 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     await _loadTrash();
   }
 
-  bool _isTR(File f) => _numbers[ReceiptTotals.nameOf(f)]?.tr ?? false;
+  /// App images keep their own TR mark. Screenshots and downloads have none,
+  /// so they are TR if TR mode was on when they were saved.
+  bool _isTR(File f) =>
+      DeviceImages.isDevice(f)
+          ? TrHistory.wasOn(f.lastModifiedSync())
+          : _numbers[ReceiptTotals.nameOf(f)]?.tr ?? false;
 
   void _sort(List<File> files) {
     files.sort((a, b) {
@@ -285,6 +373,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     final totals = await ReceiptTotals.loadAll();
     final numbers = await ReceiptNumbers.loadAll();
     final encrypted = await Vault.names();
+    await TrHistory.load();
     if (mounted) {
       setState(() {
         _encrypted = encrypted;
@@ -382,6 +471,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     final files = await ReceiptStorage.listJpgs(
       await ReceiptStorage.trashDir(),
     );
+    await TrHistory.load();
     _sort(files);
     if (!mounted) return;
     setState(() {
@@ -397,6 +487,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     final all = [...files, ...await DeviceImages.cached()];
     final numbers = await ReceiptNumbers.loadAll();
     final totals = await ReceiptTotals.loadAll();
+    await TrHistory.load();
     if (!mounted) return;
     setState(() {
       _numbers = numbers;
@@ -424,6 +515,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     final numbers = await ReceiptNumbers.loadAll();
     final totals = await ReceiptTotals.loadAll();
     final encrypted = await Vault.names();
+    await TrHistory.load();
     if (mounted) {
       setState(() {
         _encrypted = encrypted;
@@ -445,19 +537,19 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     return '${two(hour12)}:${two(date.minute)} $period';
   }
 
-  /// One shared count per day for app and device images (TR is separate).
+  /// Per day: one count for TR and one for FR/SR, each shared by app images
+  /// and device images.
   Map<String, int> _positions = {};
 
   Map<String, int> _mergedPositions() {
-    final counters = <DateTime, int>{};
+    final counters = <(DateTime, bool), int>{};
     final result = <String, int>{};
 
     // _receipts is newest first, so reversed gives oldest = 1.
     for (final f in _receipts.reversed) {
-      if (_isTR(f)) continue;
-      final day = _dateOnly(f.lastModifiedSync());
-      final next = (counters[day] ?? 0) + 1;
-      counters[day] = next;
+      final key = (_dateOnly(f.lastModifiedSync()), _isTR(f));
+      final next = (counters[key] ?? 0) + 1;
+      counters[key] = next;
       result[f.path] = next;
     }
     return result;
@@ -468,8 +560,6 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     final String raw;
     if (_inTrash) {
       raw = _numbers[ReceiptTotals.nameOf(file)]?.label ?? '';
-    } else if (_isTR(file)) {
-      raw = ReceiptPosition.labelFor(file, _receipts, _numbers);
     } else {
       raw = '${_positions[file.path] ?? ''}';
     }
@@ -1131,7 +1221,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
             key: cellKey,
             decoration: BoxDecoration(
               border:
-                  isFirstTr ? Border.all(color: Colors.black, width: 1) : null,
+                  isFirstTr ? Border.all(color: Colors.orange, width: 3) : null,
             ),
             child: AnimatedScale(
               scale: selected ? 0.92 : 1.0,
@@ -1430,6 +1520,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
       title = Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          Text('Tokens ($_todayCount)'),
           if (_trash.isNotEmpty)
             IconButton(
               tooltip: 'Trash',
@@ -1440,7 +1531,6 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
                     _selectedPaths.clear();
                   }),
             ),
-          Text('Tokens ($_todayCount)'),
         ],
       );
     }

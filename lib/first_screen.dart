@@ -1187,12 +1187,15 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     if (!mounted) return;
 
     await _restoreWorkingState(savedMode);
+    // Note the current mode the first time, so TR already on is counted.
+    await TrHistory.record(isTRMode, onlyIfEmpty: true);
     await _checkAutoTrSchedule();
   }
 
   Future<void> _saveMode(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('isTRMode', value);
+    await TrHistory.record(value); // for screenshot and download counts
   }
 
   void handleBackspace(

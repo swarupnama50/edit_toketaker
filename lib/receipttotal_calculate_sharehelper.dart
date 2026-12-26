@@ -104,22 +104,22 @@ class ReceiptPosition {
     bool numberOnly = false,
   }) {
     final isDev = DeviceImages.isDevice(file);
-    final tr =
-        isDev ? false : (numbers[ReceiptTotals.nameOf(file)]?.tr ?? false);
+    // Screenshots and downloads are TR if TR mode was on when they were saved.
+    bool isTr(File f) =>
+        DeviceImages.isDevice(f)
+            ? TrHistory.wasOn(f.lastModifiedSync())
+            : (numbers[ReceiptTotals.nameOf(f)]?.tr ?? false);
+    final tr = isTr(file);
     final d = file.lastModifiedSync();
 
     // App receipts and device photos are counted together (TR separately).
     final group =
         saved.where((f) {
             final m = f.lastModifiedSync();
-            final fTr =
-                DeviceImages.isDevice(f)
-                    ? false
-                    : (numbers[ReceiptTotals.nameOf(f)]?.tr ?? false);
             return m.year == d.year &&
                 m.month == d.month &&
                 m.day == d.day &&
-                fTr == tr;
+                isTr(f) == tr;
           }).toList()
           ..sort(
             (a, b) => a.lastModifiedSync().compareTo(b.lastModifiedSync()),
@@ -138,6 +138,7 @@ class ReceiptPosition {
 class ReceiptCaption {
   static Future<List<String>> forFiles(List<File> files) async {
     final numbers = await ReceiptNumbers.loadAll();
+    await TrHistory.load();
     final saved = [
       ...await ReceiptStorage.listJpgs(await ReceiptStorage.receiptsDir()),
       ...await DeviceImages.cached(),

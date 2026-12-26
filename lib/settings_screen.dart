@@ -198,8 +198,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _lengthOn = lengthOn;
       _lengthMm = lengthMm;
       _valueSize = (prefs.getInt(SettingsKeys.valueSizeLevel) ?? 0).clamp(
-        -3,
-        3,
+        -4,
+        4,
       );
       _numberController.text = number;
       _savedNumber = number;
@@ -593,7 +593,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _changeValueSize(int delta) async {
-    final next = (_valueSize + delta).clamp(-3, 3);
+    final next = (_valueSize + delta).clamp(-4, 4);
     setState(() => _valueSize = next);
     await _prefs.setInt(SettingsKeys.valueSizeLevel, next);
   }
@@ -710,7 +710,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   Expanded(
                                     child: OutlinedButton.icon(
                                       onPressed:
-                                          _valueSize > -3
+                                          _valueSize > -4
                                               ? () => _changeValueSize(-1)
                                               : null,
                                       icon: const Icon(Icons.remove),
@@ -721,7 +721,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   Expanded(
                                     child: OutlinedButton.icon(
                                       onPressed:
-                                          _valueSize < 3
+                                          _valueSize < 4
                                               ? () => _changeValueSize(1)
                                               : null,
                                       icon: const Icon(Icons.add),

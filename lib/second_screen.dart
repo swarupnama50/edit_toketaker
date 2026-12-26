@@ -266,7 +266,8 @@ class TokenSaver {
       final receiptNo = await _peekReceiptNo(directory, isTRMode);
 
       final prefs = await SharedPreferences.getInstance();
-      final sizeLevel = (prefs.getInt(_valueSizeKey) ?? 0).clamp(-3, 3);
+      // Setting 0 prints one step bigger than the base size (19).
+      final sizeLevel = (prefs.getInt(_valueSizeKey) ?? 0).clamp(-4, 4) + 2;
 
       if (!context.mounted) return false;
 
