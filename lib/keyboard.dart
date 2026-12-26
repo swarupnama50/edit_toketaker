@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
@@ -17,12 +19,110 @@ class KeyboardTalkback {
     'seven',
     'eight',
     'nine',
+    'ten',
+    'eleven',
+    'twelve',
+    'thirteen',
+    'fourteen',
+    'fifteen',
+    'sixteen',
+    'seventeen',
+    'eighteen',
+    'nineteen',
+  ];
+
+  static const List<String> _tens = [
+    '',
+    '',
+    'twenty',
+    'thirty',
+    'forty',
+    'fifty',
+    'sixty',
+    'seventy',
+    'eighty',
+    'ninety',
+  ];
+
+  // 1010 -> "one thousand ten". Given digits, the speech engine may read
+  // them like a year ("ten ten"), so send words instead. Up to 99999.
+  static String numberToWords(int n) {
+    if (n < 20) return _words[n];
+
+    if (n < 100) {
+      final tens = _tens[n ~/ 10];
+      return n % 10 == 0 ? tens : '$tens ${_words[n % 10]}';
+    }
+
+    final unit = n < 1000 ? 100 : 1000;
+    final name = n < 1000 ? 'hundred' : 'thousand';
+    final head = '${numberToWords(n ~/ unit)} $name';
+    final rest = n % unit;
+
+    return rest == 0 ? head : '$head ${numberToWords(rest)}';
+  }
+
+  // Google's male English voices on Android, first choice first.
+  // To try an Indian accent, put 'en-in-x-ene-local' at the top.
+  static const List<String> _maleVoices = [
+    'en-us-x-iom-local',
+    'en-us-x-tpd-local',
+    'en-us-x-iol-local',
   ];
 
   Future<void> init() async {
-    await _tts.setLanguage('en-US');
+    try {
+      // Google's engine usually sounds more natural than the others.
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        final engines = await _tts.getEngines as List<dynamic>;
+        if (engines.contains('com.google.android.tts')) {
+          await _tts.setEngine('com.google.android.tts');
+        }
+      }
+
+      await _tts.setLanguage('en-US');
+      await _setMaleVoice();
+    } catch (e) {
+      debugPrint('Could not set the male voice: $e');
+    }
+
     await _tts.setSpeechRate(0.5);
     await _tts.setVolume(1.0);
+  }
+
+  Future<void> _setMaleVoice() async {
+    final voices = [
+      for (final v in await _tts.getVoices as List<dynamic>)
+        (v as Map).map((key, value) => MapEntry('$key', '$value')),
+    ];
+
+    // Skip voices that are listed but not downloaded on this phone.
+    voices.removeWhere((v) => (v['features'] ?? '').contains('notInstalled'));
+
+    Map<String, String>? male;
+
+    // Android: pick by name.
+    for (final name in _maleVoices) {
+      final matches = voices.where((v) => v['name'] == name);
+      if (matches.isNotEmpty) {
+        male = matches.first;
+        break;
+      }
+    }
+
+    // iPhone: voices say their gender.
+    if (male == null) {
+      final matches = voices.where(
+        (v) => v['gender'] == 'male' && v['locale'] == 'en-US',
+      );
+      if (matches.isNotEmpty) male = matches.first;
+    }
+
+    if (male != null) {
+      await _tts.setVoice({'name': male['name']!, 'locale': male['locale']!});
+    } else {
+      await _tts.setPitch(0.8); // no male voice found: deepen the default
+    }
   }
 
   void setEnabled(bool value) {
@@ -73,7 +173,7 @@ class KeyboardTalkback {
 
     final n = int.tryParse(v);
     if (n == null || (v.length == 1 && v != '5')) return;
-    say('$n');
+    say(numberToWords(n));
   }
 }
 

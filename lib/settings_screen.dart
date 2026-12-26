@@ -682,61 +682,68 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: ListView(
                   padding: const EdgeInsets.only(top: 14, bottom: 24),
                   children: [
-                    // ---------- SHARING ----------
                     _card(
-                      icon: Icons.share_outlined,
-                      title: 'Sharing',
+                      icon: Icons.format_size,
+                      title: 'Receipt text size',
                       children: [
-                        _valueTile(
-                          icon: Icons.send_outlined,
-                          title: 'Share to',
-                          value: _labelFor(_shareChoices, _shareMode),
-                          extraValue:
-                              _shareMode == 0
-                                  ? (_savedNumber.length == 10
-                                      ? '+91 $_savedNumber'
-                                      : 'Number not set')
-                                  : null,
-                          highlightExtra:
-                              _shareMode == 0 && _savedNumber.length != 10,
-                          onTap: _pickShareMode,
-                        ),
-
-                        _switchTile(
-                          icon: Icons.subtitles_outlined,
-                          title: 'Share with caption',
-                          subtitle:
-                              'Include receipt captions when sharing images.',
-                          value: _shareWithCaption,
-                          onChanged: (value) async {
-                            setState(() => _shareWithCaption = value);
-                            await _prefs.setBool(ShareHelper.captionKey, value);
-                          },
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Num, FR, SR, TR values',
+                                style: TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                _valueSizeText,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: _primaryColor,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed:
+                                          _valueSize > -3
+                                              ? () => _changeValueSize(-1)
+                                              : null,
+                                      icon: const Icon(Icons.remove),
+                                      label: const Text('Smaller'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed:
+                                          _valueSize < 3
+                                              ? () => _changeValueSize(1)
+                                              : null,
+                                      icon: const Icon(Icons.add),
+                                      label: const Text('Bigger'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              const Text(
+                                'Changes the size of the values on newly saved '
+                                'images. Headers and Total stay the same.',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: _mutedText,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
-
-                    _card(
-                      icon: Icons.save_alt,
-                      title: 'Saving',
-                      children: [
-                        _switchTile(
-                          icon: Icons.cleaning_services_outlined,
-                          title: 'Clear after saving',
-                          subtitle:
-                              'Clear the entered rows on the first screen after the image is saved.',
-                          value: _clearAfterSave,
-                          onChanged: (value) async {
-                            setState(() => _clearAfterSave = value);
-                            await _prefs.setBool(
-                              SettingsKeys.clearAfterSave,
-                              value,
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-
                     _card(
                       icon: Icons.percent,
                       title: 'Discount',
@@ -845,43 +852,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                       ],
                     ),
+                    // ---------- SHARING ----------
                     _card(
-                      icon: Icons.lock_outline,
-                      title: 'Encryption',
+                      icon: Icons.share_outlined,
+                      title: 'Sharing',
                       children: [
-                        _switchTile(
-                          icon: Icons.enhanced_encryption_outlined,
-                          title: 'Auto encrypt',
-                          subtitle:
-                              'Encrypt today\'s screenshots and downloads and '
-                              'remove them from the gallery. App images are '
-                              'always encrypted.',
-                          value: _autoEncrypt,
-                          onChanged: (value) async {
-                            setState(() => _autoEncrypt = value);
-                            await _prefs.setBool(
-                              SettingsKeys.autoEncrypt,
-                              value,
-                            );
-                          },
+                        _valueTile(
+                          icon: Icons.send_outlined,
+                          title: 'Share to',
+                          value: _labelFor(_shareChoices, _shareMode),
+                          extraValue:
+                              _shareMode == 0
+                                  ? (_savedNumber.length == 10
+                                      ? '+91 $_savedNumber'
+                                      : 'Number not set')
+                                  : null,
+                          highlightExtra:
+                              _shareMode == 0 && _savedNumber.length != 10,
+                          onTap: _pickShareMode,
                         ),
-                      ],
-                    ),
-                    _card(
-                      icon: Icons.drafts_outlined,
-                      title: 'Drafts',
-                      children: [
+
                         _switchTile(
-                          icon: Icons.history,
-                          title: 'Auto save draft',
-                          subtitle: 'Keep a draft of every saved token image.',
-                          value: _autoSaveDraft,
+                          icon: Icons.subtitles_outlined,
+                          title: 'Share with caption',
+                          subtitle:
+                              'Include receipt captions when sharing images.',
+                          value: _shareWithCaption,
                           onChanged: (value) async {
-                            setState(() => _autoSaveDraft = value);
-                            await _prefs.setBool(
-                              SettingsKeys.autoSaveDraft,
-                              value,
-                            );
+                            setState(() => _shareWithCaption = value);
+                            await _prefs.setBool(ShareHelper.captionKey, value);
                           },
                         ),
                       ],
@@ -929,6 +928,69 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ],
                     ),
 
+                    _card(
+                      icon: Icons.save_alt,
+                      title: 'Saving',
+                      children: [
+                        _switchTile(
+                          icon: Icons.cleaning_services_outlined,
+                          title: 'Clear after saving',
+                          subtitle:
+                              'Clear the entered rows on the first screen after the image is saved.',
+                          value: _clearAfterSave,
+                          onChanged: (value) async {
+                            setState(() => _clearAfterSave = value);
+                            await _prefs.setBool(
+                              SettingsKeys.clearAfterSave,
+                              value,
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+
+                    _card(
+                      icon: Icons.lock_outline,
+                      title: 'Encryption',
+                      children: [
+                        _switchTile(
+                          icon: Icons.enhanced_encryption_outlined,
+                          title: 'Auto encrypt',
+                          subtitle:
+                              'Encrypt today\'s screenshots and downloads and '
+                              'remove them from the gallery. App images are '
+                              'always encrypted.',
+                          value: _autoEncrypt,
+                          onChanged: (value) async {
+                            setState(() => _autoEncrypt = value);
+                            await _prefs.setBool(
+                              SettingsKeys.autoEncrypt,
+                              value,
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                    _card(
+                      icon: Icons.drafts_outlined,
+                      title: 'Drafts',
+                      children: [
+                        _switchTile(
+                          icon: Icons.history,
+                          title: 'Auto save draft',
+                          subtitle: 'Keep a draft of every saved token image.',
+                          value: _autoSaveDraft,
+                          onChanged: (value) async {
+                            setState(() => _autoSaveDraft = value);
+                            await _prefs.setBool(
+                              SettingsKeys.autoSaveDraft,
+                              value,
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+
                     // ---------- KEYBOARD & INPUT ----------
                     _card(
                       icon: Icons.keyboard_outlined,
@@ -969,69 +1031,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               value,
                             );
                           },
-                        ),
-                      ],
-                    ),
-
-                    _card(
-                      icon: Icons.format_size,
-                      title: 'Receipt text size',
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Num, FR, SR, TR values',
-                                style: TextStyle(fontWeight: FontWeight.w600),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                _valueSizeText,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  color: _primaryColor,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: OutlinedButton.icon(
-                                      onPressed:
-                                          _valueSize > -3
-                                              ? () => _changeValueSize(-1)
-                                              : null,
-                                      icon: const Icon(Icons.remove),
-                                      label: const Text('Smaller'),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: OutlinedButton.icon(
-                                      onPressed:
-                                          _valueSize < 3
-                                              ? () => _changeValueSize(1)
-                                              : null,
-                                      icon: const Icon(Icons.add),
-                                      label: const Text('Bigger'),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              const Text(
-                                'Changes the size of the values on newly saved '
-                                'images. Headers and Total stay the same.',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: _mutedText,
-                                ),
-                              ),
-                            ],
-                          ),
                         ),
                       ],
                     ),
@@ -1103,6 +1102,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                             ],
                           ),
+                        ),
+                      ],
+                    ),
+
+                    // ---------- GALLERY SWIPE ----------
+                    _card(
+                      icon: Icons.photo_library_outlined,
+                      title: 'Gallery',
+                      children: [
+                        _switchTile(
+                          icon: Icons.swipe_left_outlined,
+                          title: 'Gallery swipe',
+                          subtitle:
+                              'Slide in from the right edge to open, slide right to close.',
+                          value: _edgeSwipe,
+                          onChanged: (value) async {
+                            setState(() => _edgeSwipe = value);
+                            await _prefs.setBool(
+                              SettingsKeys.edgeSwipeGallery,
+                              value,
+                            );
+                          },
                         ),
                       ],
                     ),
@@ -1256,28 +1277,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         ],
                       ),
-
-                    // ---------- GALLERY SWIPE ----------
-                    _card(
-                      icon: Icons.photo_library_outlined,
-                      title: 'Gallery',
-                      children: [
-                        _switchTile(
-                          icon: Icons.swipe_left_outlined,
-                          title: 'Gallery swipe',
-                          subtitle:
-                              'Slide in from the right edge to open, slide right to close.',
-                          value: _edgeSwipe,
-                          onChanged: (value) async {
-                            setState(() => _edgeSwipe = value);
-                            await _prefs.setBool(
-                              SettingsKeys.edgeSwipeGallery,
-                              value,
-                            );
-                          },
-                        ),
-                      ],
-                    ),
                   ],
                 ),
               ),
