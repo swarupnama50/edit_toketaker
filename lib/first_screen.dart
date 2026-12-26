@@ -2800,7 +2800,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                           Expanded(
                             child: Center(
                               child: Text(
-                                'Num(${numControllers.where((c) => c.text.trim().isNotEmpty).length})',
+                                'Num(${numControllers.where((c) => RegExp(r'^\d{2}$').hasMatch(c.text.trim())).length})',
                                 style: _headerStyle,
                               ),
                             ),
