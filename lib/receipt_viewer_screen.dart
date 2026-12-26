@@ -6,6 +6,7 @@ import 'package:photo_view/photo_view_gallery.dart';
 import 'package:token_taker/receipttotal_calculate_sharehelper.dart';
 import 'package:token_taker/saved_tokens.dart';
 import 'package:token_taker/thermal_print_helper.dart';
+import 'package:token_taker/vault.dart';
 
 class ReceiptViewerScreen extends StatefulWidget {
   final List<File> files;
@@ -45,6 +46,7 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
   bool _panelOpen = false;
   final Set<String> _shareSel = {};
   bool _printing = false;
+  bool _downloading = false;
   Map<String, ReceiptNumber> _numbers = {};
 
   String _titleText() {
@@ -151,6 +153,29 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
     } catch (e) {
       if (!mounted) return;
       TopSnack.show(context, 'Unable to share image: $e');
+    }
+  }
+
+  Future<void> _handleDownload() async {
+    if (_downloading) return;
+    final selected = _files.where((f) => _shareSel.contains(f.path)).toList();
+    if (selected.isEmpty) return;
+
+    setState(() => _downloading = true);
+    try {
+      final r = await Vault.download(selected);
+      if (!mounted) return;
+      TopSnack.show(
+        context,
+        r.failed == 0
+            ? 'Downloaded ${r.done} image(s).'
+            : '${r.done} downloaded. ${r.failed} failed.',
+      );
+      _closePanel();
+    } catch (e) {
+      if (mounted) TopSnack.show(context, 'Could not download: $e');
+    } finally {
+      if (mounted) setState(() => _downloading = false);
     }
   }
 
@@ -669,6 +694,14 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
                       disabledForegroundColor: Colors.grey,
                     ),
                   ),
+                ),
+
+              // Download: panel up and at least 1 image selected.
+              if (_panelOpen && !widget.isTrash && _shareCount > 0)
+                IconButton(
+                  tooltip: 'Download',
+                  icon: const Icon(Icons.download),
+                  onPressed: _downloading ? null : _handleDownload,
                 ),
 
               // Print always stays at the top-right corner.

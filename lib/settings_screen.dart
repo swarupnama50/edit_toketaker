@@ -44,6 +44,38 @@ class SettingsKeys {
   static int afterDiscount(int total, double percent) =>
       total - (total * percent / 100).round();
 
+  // Round figure to pay: 0 = off, 50 or 100.
+  static const String discountRoundStep = 'discount_round_step';
+  static const int discountRoundStepDefault = 50;
+
+  // Amount to pay. Up to 4 rupees above a round figure is given as
+  // extra discount.
+  static int payable(int total, double percent, int step) {
+    final net = afterDiscount(total, percent);
+    if (step <= 0 || net < step) return net;
+    final extra = net % step;
+    return extra <= 4 ? net - extra : net;
+  }
+
+  // How much more to add to reach the next round figure.
+  // Null if the amount to pay is already round.
+  static ({int add, int pay})? roundSuggestion(
+    int total,
+    double percent,
+    int step,
+  ) {
+    if (step <= 0 || total <= 0 || percent >= 90) return null;
+    final now = payable(total, percent, step);
+    if (now > 0 && now % step == 0) return null;
+
+    final target = (now ~/ step + 1) * step;
+    var next = total;
+    while (afterDiscount(next, percent) < target) {
+      next += 5; // amounts are entered in steps of 5
+    }
+    return (add: next - total, pay: target);
+  }
+
   static String percentText(double p) =>
       p == p.roundToDouble() ? p.toInt().toString() : p.toString();
   // TR mode is switched off automatically at 7:00 PM.
@@ -90,6 +122,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _talkback = SettingsKeys.keyboardTalkbackDefault;
   int _valueSize = 0; // 0 = default, +1 bigger, -1 smaller
   bool _discountOn = false;
+  int _roundStep = SettingsKeys.discountRoundStepDefault;
   bool _autoSaveDraft = true;
   bool _edgeSwipe = true;
   final TextEditingController _discountController = TextEditingController();
@@ -209,6 +242,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           SettingsKeys.clearAfterSaveDefault;
       _discountOn = prefs.getBool(SettingsKeys.discountEnabled) ?? false;
       _autoSaveDraft = prefs.getBool(SettingsKeys.autoSaveDraft) ?? true;
+      _roundStep =
+          prefs.getInt(SettingsKeys.discountRoundStep) ??
+          SettingsKeys.discountRoundStepDefault;
       _edgeSwipe = prefs.getBool(SettingsKeys.edgeSwipeGallery) ?? true;
       final minTotal = prefs.getInt(SettingsKeys.discountMinTotal) ?? 0;
       _minTotalController.text = minTotal > 0 ? '$minTotal' : '';
@@ -846,6 +882,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     fontSize: 12,
                                     color: _mutedText,
                                   ),
+                                ),
+                                const SizedBox(height: 12),
+                                const Text(
+                                  'Round amount to pay',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 8,
+                                  children: [
+                                    for (final step in const [0, 50, 100])
+                                      ChoiceChip(
+                                        label: Text(
+                                          step == 0 ? 'Off' : '₹$step',
+                                        ),
+                                        selected: _roundStep == step,
+                                        onSelected: (_) async {
+                                          setState(() => _roundStep = step);
+                                          await _prefs.setInt(
+                                            SettingsKeys.discountRoundStep,
+                                            step,
+                                          );
+                                        },
+                                      ),
+                                  ],
                                 ),
                               ],
                             ),

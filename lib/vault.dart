@@ -49,6 +49,66 @@ class Vault {
     await _writePlain(s);
   }
 
+  // Gallery copies made by the Download button: "file name|gallery id".
+  static const _exportKey = 'exported_gallery_ids';
+
+  static Future<Map<String, String>> exports() async {
+    final prefs = await SharedPreferences.getInstance();
+    return {
+      for (final e in prefs.getStringList(_exportKey) ?? <String>[])
+        e.substring(0, e.indexOf('|')): e.substring(e.indexOf('|') + 1),
+    };
+  }
+
+  static Future<void> _writeExports(Map<String, String> m) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_exportKey, [
+      for (final e in m.entries) '${e.key}|${e.value}',
+    ]);
+  }
+
+  /// Puts the images in the phone gallery. Auto encrypt will skip them.
+  static Future<({int done, int failed})> download(List<File> files) async {
+    final ps = await PhotoManager.requestPermissionExtend();
+    if (!ps.hasAccess) return (done: 0, failed: files.length);
+
+    final encrypted = await names();
+    final twins = await _galleryTwins(files);
+    final exported = await exports();
+    var done = 0;
+    var failed = 0;
+
+    for (final f in files) {
+      final name = _nameOf(f);
+      try {
+        final oldId = exported[name];
+        final inGallery =
+            (oldId != null && await AssetEntity.fromId(oldId) != null) ||
+            twins.containsKey(name) ||
+            // A device image never encrypted still has its original.
+            (DeviceImages.isDevice(f) && !encrypted.contains(name));
+
+        if (!inGallery) {
+          final asset = await PhotoManager.editor.saveImageWithPath(
+            f.path,
+            title: name,
+          );
+          exported[name] = asset.id;
+          await _writeExports(exported);
+        }
+
+        // Mark as downloaded before removing the encrypted mark.
+        await _writePlain((await plainNames())..add(name));
+        await _write((await names())..remove(name));
+        done++;
+      } catch (e) {
+        debugPrint('Download failed for $name: $e');
+        failed++;
+      }
+    }
+    return (done: done, failed: failed);
+  }
+
   /// App images that still have a copy in the phone gallery.
   static Future<Set<String>> twinNames(List<File> files) async =>
       (await _galleryTwins(files)).keys.toSet();
@@ -58,6 +118,10 @@ class Vault {
     final s = await names();
     s.removeAll(fileNames);
     await _write(s);
+    await unmarkPlain(fileNames);
+    final m = await exports();
+    m.removeWhere((name, _) => fileNames.contains(name));
+    await _writeExports(m);
   }
 
   /// Finds the phone-gallery copy of each app receipt (same file name).
@@ -114,6 +178,7 @@ class Vault {
   static Future<({int done, int failed})> encryptFiles(List<File> files) async {
     final names = await Vault.names();
     final twins = await _galleryTwins(files);
+    final exported = await exports();
     final pending =
         files
             .where(
@@ -127,7 +192,15 @@ class Vault {
 
     for (final f in pending) {
       final name = _nameOf(f);
-      if (DeviceImages.isDevice(f)) {
+      final exportId = exported[name];
+      if (exportId != null) {
+        // Downloaded copy. It may already be deleted from the phone.
+        if (await AssetEntity.fromId(exportId) != null) {
+          toDelete[name] = exportId;
+        } else {
+          done.add(name);
+        }
+      } else if (DeviceImages.isDevice(f)) {
         toDelete[name] = name.substring(
           DeviceImages.prefix.length,
           name.length - 4,
@@ -164,6 +237,11 @@ class Vault {
     }
 
     await markAll(done); // reads the latest list before saving
+    // Only images really encrypted stop being "downloaded".
+    await unmarkPlain(done);
+    final left = await exports();
+    left.removeWhere((name, _) => done.contains(name));
+    await _writeExports(left);
     return (done: done.length, failed: failed);
   }
 }

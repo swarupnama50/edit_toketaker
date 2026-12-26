@@ -72,10 +72,13 @@ class DeviceImages {
 
   static Future<List<File>> _sync(List<File> appFiles) async {
     final encrypted = await Vault.names();
+    final exported = await Vault.exports(); // downloaded by the user
 
     final keep = <File>[];
     for (final f in await cached()) {
-      if (_isToday(f.lastModifiedSync()) || encrypted.contains(_nameOf(f))) {
+      if (_isToday(f.lastModifiedSync()) ||
+          encrypted.contains(_nameOf(f)) ||
+          exported.containsKey(_nameOf(f))) {
         keep.add(f);
       } else {
         try {
@@ -121,6 +124,11 @@ class DeviceImages {
       for (final a in assets) {
         final id = _safe(a.id);
         if (hidden.contains(id)) continue;
+        // Never import a copy made by the Download button.
+        if (exported.containsValue(a.id) ||
+            (a.title ?? '').startsWith(prefix)) {
+          continue;
+        }
         if (deleted.contains((a.title ?? '').toLowerCase())) continue;
         liveIds.add(id);
 
@@ -146,6 +154,12 @@ class DeviceImages {
         final f = e.value;
         final name = _nameOf(f);
         final marked = encryptedNow.contains(name);
+
+        // Downloaded: keep it, and don't mark it encrypted again.
+        if (exported.containsKey(name)) {
+          if (!inResult.contains(f.path)) result.add(f);
+          continue;
+        }
 
         if (marked || File('${VaultBackup.dir.path}/$name.enc').existsSync()) {
           if (!marked && !liveIds.contains(e.key)) {

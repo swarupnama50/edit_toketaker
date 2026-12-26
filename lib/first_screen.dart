@@ -605,6 +605,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
   int _todayReceiptCount = 0;
   double _discountPercent = 0;
   int _discountMinTotal = 0;
+  int _roundStep = SettingsKeys.discountRoundStepDefault;
   bool _edgeSwipe = true;
 
   Future<void> _copyTokenData() async {
@@ -724,6 +725,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     setState(() {
       _discountPercent = SettingsKeys.activeDiscount(prefs);
       _discountMinTotal = prefs.getInt(SettingsKeys.discountMinTotal) ?? 0;
+      _roundStep =
+          prefs.getInt(SettingsKeys.discountRoundStep) ??
+          SettingsKeys.discountRoundStepDefault;
       _edgeSwipe = prefs.getBool(SettingsKeys.edgeSwipeGallery) ?? true;
     });
   }
@@ -1183,6 +1187,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
         SettingsKeys.keyboardTalkbackDefault;
     _discountPercent = SettingsKeys.activeDiscount(prefs);
     _discountMinTotal = prefs.getInt(SettingsKeys.discountMinTotal) ?? 0;
+    _roundStep =
+        prefs.getInt(SettingsKeys.discountRoundStep) ??
+        SettingsKeys.discountRoundStepDefault;
     _edgeSwipe = prefs.getBool(SettingsKeys.edgeSwipeGallery) ?? true;
     if (!mounted) return;
 
@@ -1748,14 +1755,17 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
     // Device images already copied into the app.
     final encrypted = await Vault.names();
+    final exported = await Vault.exports();
     final now = DateTime.now();
     final device =
         (await DeviceImages.cached()).where((f) {
           final m = f.lastModifiedSync();
           final isToday =
               m.year == now.year && m.month == now.month && m.day == now.day;
+          final name = f.path.split(Platform.pathSeparator).last;
           return isToday ||
-              encrypted.contains(f.path.split(Platform.pathSeparator).last);
+              encrypted.contains(name) ||
+              exported.containsKey(name);
         }).toList();
 
     return [...receipts, ...device];
@@ -2404,6 +2414,74 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
 
   // ================= UI =================
 
+  // Top bar: "Add / Pay", or "Pay / Save" once the amount is round.
+  // Null when there is nothing to show.
+  Widget? _roundBox() {
+    final total = getTotalAmount();
+    if (_discountPercent <= 0 ||
+        _roundStep <= 0 ||
+        total <= 0 ||
+        total < _discountMinTotal) {
+      return null;
+    }
+
+    final next = SettingsKeys.roundSuggestion(
+      total,
+      _discountPercent,
+      _roundStep,
+    );
+    final pay = SettingsKeys.payable(total, _discountPercent, _roundStep);
+    final done = next == null;
+    final color = done ? const Color(0xFF2E7D32) : Colors.orange.shade900;
+
+    Widget column(String label, int value) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(fontSize: 9, color: Colors.blueGrey),
+        ),
+        Text(
+          '$value',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.bold,
+            color: color,
+          ),
+        ),
+      ],
+    );
+
+    return SizedBox(
+      width: 56,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            column(done ? 'Pay' : 'Add', done ? pay : next.add),
+            // Arrow only for "Add → Pay".
+            if (done)
+              const SizedBox(width: 8)
+            else
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Icon(Icons.arrow_forward, size: 12, color: color),
+              ),
+            column(done ? 'Save' : 'Pay', done ? total - pay : next.pay),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _headerLine() => Container(
+    width: 1,
+    height: 24,
+    margin: const EdgeInsets.symmetric(horizontal: 3),
+    color: _borderColor,
+  );
+
   Widget buildRow(int index) {
     const double gap = 4;
     // The first blank Num box is highlighted, so it is clear where to type.
@@ -2608,7 +2686,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
           backgroundColor: _pageColor,
           appBar: AppBar(
             toolbarHeight: 42, // was 56 (default)
-            leadingWidth: 52,
+            leadingWidth: _discountPercent > 0 ? 44 : 52,
             leading: AppMenuButton(
               color: _primaryColor,
               onOpen: hideKeyboard,
@@ -2650,9 +2728,9 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
             surfaceTintColor: Colors.transparent,
             elevation: 0,
             scrolledUnderElevation: 0,
-            titleSpacing: 8,
+            titleSpacing: _discountPercent > 0 ? 4 : 8,
             title: SizedBox(
-              width: _discountPercent > 0 ? 80 : 125,
+              width: _discountPercent > 0 ? 60 : 125,
               height: 32,
               child: TextField(
                 controller: nameController,
@@ -2686,7 +2764,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                     children: [
                       if (_discountPercent > 0) ...[
                         SizedBox(
-                          width: 42,
+                          width: 36,
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Column(
@@ -2713,21 +2791,34 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                             ),
                           ),
                         ),
-                        // Line between Limit and % off
-                        Container(
-                          width: 1,
-                          height: 24,
-                          margin: const EdgeInsets.symmetric(horizontal: 4),
-                          color: _borderColor,
-                        ),
+                        _headerLine(),
+                        if (_roundBox() case final box?) ...[
+                          box,
+                          _headerLine(),
+                        ],
                         SizedBox(
-                          width: 50,
+                          width: 52,
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Column(
                               children: [
-                                Text(
-                                  '${SettingsKeys.percentText(_discountPercent)}% off',
+                                Text.rich(
+                                  TextSpan(
+                                    text:
+                                        '${SettingsKeys.percentText(_discountPercent)}% off',
+                                    children: [
+                                      // Only after the total reaches the limit.
+                                      if (getTotalAmount() >= _discountMinTotal)
+                                        TextSpan(
+                                          text:
+                                              ' -${getTotalAmount() - SettingsKeys.afterDiscount(getTotalAmount(), _discountPercent)}',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFF2E7D32),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
                                   style: const TextStyle(
                                     fontSize: 9,
                                     color: Colors.blueGrey,
@@ -2749,7 +2840,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                         ),
                       ],
                       SizedBox(
-                        width: 34,
+                        width: _discountPercent > 0 ? 30 : 34,
                         height: 34,
                         child: IconButton(
                           tooltip: 'Undo',
@@ -2765,7 +2856,7 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
                         ),
                       ),
                       SizedBox(
-                        width: 34,
+                        width: _discountPercent > 0 ? 30 : 34,
                         height: 34,
                         child: IconButton(
                           tooltip: 'Redo',

@@ -250,6 +250,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   final Set<String> _selectedPaths = {};
   Map<String, int> _totals = {};
   Set<String> _encrypted = {};
+  Set<String> _plain = {}; // downloaded images
   Map<String, ReceiptNumber> _numbers = {};
   bool _inTrash = false;
   bool _autoBusy = false;
@@ -373,10 +374,12 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     final totals = await ReceiptTotals.loadAll();
     final numbers = await ReceiptNumbers.loadAll();
     final encrypted = await Vault.names();
+    final plain = await Vault.plainNames();
     await TrHistory.load();
     if (mounted) {
       setState(() {
         _encrypted = encrypted;
+        _plain = plain;
         _totals = totals;
         _numbers = numbers;
         _sort(_receipts);
@@ -506,10 +509,12 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     );
     final device = await DeviceImages.sync(appFiles: [...files, ...trash]);
     final appImages = [...files, ...trash];
+    final plain = await Vault.plainNames();
     await Vault.markAll(
       appImages
           .where((f) => !DeviceImages.isDevice(f))
-          .map(ReceiptTotals.nameOf),
+          .map(ReceiptTotals.nameOf)
+          .where((n) => !plain.contains(n)),
     );
     unawaited(VaultBackup.secureAppImages(appImages));
     final numbers = await ReceiptNumbers.loadAll();
@@ -519,6 +524,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     if (mounted) {
       setState(() {
         _encrypted = encrypted;
+        _plain = plain;
         _numbers = numbers;
         _totals = totals;
         final all = [...files, ...device];
@@ -919,13 +925,14 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     }
   }
 
-  /// Only device images can need encryption.
+  /// Device images and downloaded images can need encryption.
   List<File> get _encryptTargets {
     final base = _isSelecting ? _selectedFiles : _receipts;
     return base
         .where(
           (f) =>
-              DeviceImages.isDevice(f) &&
+              (DeviceImages.isDevice(f) ||
+                  _plain.contains(ReceiptTotals.nameOf(f))) &&
               !_encrypted.contains(ReceiptTotals.nameOf(f)),
         )
         .toList();
@@ -949,8 +956,12 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
 
       final done = await AutoEncrypt.run();
       final after = await Vault.names();
+      final plain = await Vault.plainNames();
       if (!mounted) return;
-      setState(() => _encrypted = after);
+      setState(() {
+        _encrypted = after;
+        _plain = plain;
+      });
       if (done > 0) _showSnack('${_countText(done)} encrypted automatically.');
     } catch (e) {
       debugPrint('Auto encrypt failed: $e');
@@ -1021,7 +1032,6 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
       }
 
       final res = await Vault.encryptFiles(safe);
-      await Vault.unmarkPlain(safe.map((f) => ReceiptTotals.nameOf(f)));
       r = (done: res.done, failed: res.failed + (files.length - safe.length));
     } finally {
       if (mounted) Navigator.pop(context);

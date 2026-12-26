@@ -67,7 +67,9 @@ class VaultBackup {
     final app = files.where((f) => !DeviceImages.isDevice(f)).toList();
     if (app.isEmpty) return;
 
-    await Vault.markAll(app.map(_nameOf));
+    // Downloaded images stay unencrypted until encrypted by hand.
+    final plain = await Vault.plainNames();
+    await Vault.markAll(app.map(_nameOf).where((n) => !plain.contains(n)));
 
     final key = await _cached();
     if (key == null) return;
