@@ -2452,8 +2452,16 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       ],
     );
 
-    return SizedBox(
+    return Container(
       width: 56,
+      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+      decoration:
+          done
+              ? BoxDecoration(
+                color: const Color(0xFFCDEBFF), // light sky blue
+                borderRadius: BorderRadius.circular(6),
+              )
+              : null,
       child: FittedBox(
         fit: BoxFit.scaleDown,
         child: Row(
