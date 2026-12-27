@@ -243,6 +243,7 @@ class VaultBackup {
   // ---------- restore everything after reinstall ----------
 
   static const _doneKey = 'vault_restore_done';
+  static const _skippedKey = 'vault_restore_skipped';
   static Future<int>? _restoring;
 
   /// Only one restore runs at a time.
@@ -256,17 +257,14 @@ class VaultBackup {
   static Future<Uint8List> _openInBackground(Uint8List blob, Uint8List key) =>
       Isolate.run(() => _open(blob, key));
 
-  static Future<int> _restoreAll(
-    Uint8List key,
-    VoidCallback? onProgress,
-  ) async {
-    if (!dir.existsSync()) return 0;
+  /// Backed up images that are missing in the app.
+  static Future<Map<String, File>> _missing() async {
+    final pending = <String, File>{};
+    if (!dir.existsSync()) return pending;
     final receipts = await ReceiptStorage.receiptsDir();
     final trash = await ReceiptStorage.trashDir();
     final devDir = await DeviceImages.folder();
 
-    // Find only the images that are missing.
-    final pending = <String, File>{};
     for (final e in dir.listSync().whereType<File>()) {
       final fname = _nameOf(e);
       if (!fname.endsWith('.enc')) continue;
@@ -278,10 +276,26 @@ class VaultBackup {
       }
       pending[name] = e;
     }
+    return pending;
+  }
+
+  static Future<int> _restoreAll(
+    Uint8List key,
+    VoidCallback? onProgress,
+  ) async {
+    // The user pressed Cancel: only Settings can restore.
+    final prefs = await SharedPreferences.getInstance();
+    final pending =
+        prefs.getBool(_skippedKey) == true
+            ? <String, File>{}
+            : await _missing();
     if (pending.isEmpty) {
       _failed = 0;
       return 0;
     }
+
+    final receipts = await ReceiptStorage.receiptsDir();
+    final devDir = await DeviceImages.folder();
 
     // Mark first, so sync does not delete them while restoring.
     await Vault.markAll(pending.keys);
@@ -355,6 +369,70 @@ class VaultBackup {
 
   static int _failed = 0;
 
+  static Future<bool?> _askRestore(BuildContext context, int count) =>
+      showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder:
+            (dialogContext) => AlertDialog(
+              title: const Text('Restore encrypted images?'),
+              content: Text(
+                '$count encrypted ${count == 1 ? 'image' : 'images'} found. '
+                'If you cancel, you can restore later from Settings.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  child: const Text('Restore'),
+                ),
+              ],
+            ),
+      );
+
+  /// Restore button in Settings. Returns the message to show,
+  /// or null if the user closed the pattern screen.
+  static Future<String?> restoreFromSettings(BuildContext context) async {
+    if (!await _access()) return 'Storage permission is needed to restore.';
+    if ((await _missing()).isEmpty) return 'Nothing to restore.';
+    if (!context.mounted) return null;
+
+    final key = await ensureKey(context); // asks the pattern
+    if (key == null || !context.mounted) return null;
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_skippedKey);
+    if (!context.mounted) return null;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder:
+          (_) => const PopScope(
+            canPop: false,
+            child: Center(child: CircularProgressIndicator()),
+          ),
+    );
+    final navigator = Navigator.of(context, rootNavigator: true);
+    try {
+      final n = await restoreAll(key);
+      if (_failed == 0) await prefs.setBool(_doneKey, true);
+      await secureAppImages([
+        ...await ReceiptStorage.listJpgs(await ReceiptStorage.receiptsDir()),
+        ...await ReceiptStorage.listJpgs(await ReceiptStorage.trashDir()),
+      ]);
+      final done = '$n ${n == 1 ? 'image' : 'images'} restored.';
+      return _failed == 0 ? done : '$done $_failed could not be restored.';
+    } catch (e) {
+      return 'Could not restore: $e';
+    } finally {
+      navigator.pop(); // close the loading circle
+    }
+  }
+
   /// Runs after a fresh install until the restore has finished once.
 
   static Future<int> startupRestore(
@@ -364,7 +442,17 @@ class VaultBackup {
     final prefs = await SharedPreferences.getInstance();
     var key = await _cached();
     if (prefs.getBool(_doneKey) == true && key != null) return 0;
+    if (prefs.getBool(_skippedKey) == true) return 0;
     if (!await _access() || !context.mounted) return 0;
+
+    // Ask before restoring, if there is anything to restore.
+    final count = (await _missing()).length;
+    if (count > 0) {
+      if (!context.mounted) return 0;
+      final restore = await _askRestore(context, count);
+      if (restore == false) await prefs.setBool(_skippedKey, true);
+      if (restore != true || !context.mounted) return 0;
+    }
 
     key ??= await ensureKey(context); // creates or asks for the pattern
     if (key == null) return 0;

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:token_taker/receipttotal_calculate_sharehelper.dart';
 import 'package:token_taker/thermal_print_helper.dart'; // file with ThermalPrinterService
+import 'package:token_taker/vault_backup.dart';
 
 /// All settings keys and defaults in one place.
 class SettingsKeys {
@@ -549,6 +550,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _savedNumber = saved);
   }
 
+  bool _restoring = false;
+
+  Future<void> _restoreEncrypted() async {
+    if (_restoring) return; // ignore a double tap
+    _restoring = true;
+    try {
+      final message = await VaultBackup.restoreFromSettings(context);
+      if (message != null && mounted) widget.showMessage(message);
+    } finally {
+      _restoring = false;
+    }
+  }
+
   Future<void> _pickPrinter() async {
     final ready = await ThermalPrinterService.ensureBluetoothOn(
       context,
@@ -1029,6 +1043,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               value,
                             );
                           },
+                        ),
+                        _valueTile(
+                          icon: Icons.restore,
+                          title: 'Restore encrypted images',
+                          value:
+                              'Bring back images after reinstalling the app.',
+                          onTap: _restoreEncrypted,
                         ),
                       ],
                     ),

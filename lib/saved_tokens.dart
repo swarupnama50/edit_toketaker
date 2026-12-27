@@ -249,8 +249,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   List<File> _trash = [];
   final Set<String> _selectedPaths = {};
   Map<String, int> _totals = {};
-  Set<String> _encrypted = {};
-  Set<String> _plain = {}; // downloaded images
+  Map<String, String> _downloads = {}; // copies in the phone gallery
   Map<String, ReceiptNumber> _numbers = {};
   bool _inTrash = false;
   bool _autoBusy = false;
@@ -373,13 +372,11 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   Future<void> _loadTotals() async {
     final totals = await ReceiptTotals.loadAll();
     final numbers = await ReceiptNumbers.loadAll();
-    final encrypted = await Vault.names();
-    final plain = await Vault.plainNames();
+    final downloads = await Vault.exports();
     await TrHistory.load();
     if (mounted) {
       setState(() {
-        _encrypted = encrypted;
-        _plain = plain;
+        _downloads = downloads;
         _totals = totals;
         _numbers = numbers;
         _sort(_receipts);
@@ -519,12 +516,11 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     unawaited(VaultBackup.secureAppImages(appImages));
     final numbers = await ReceiptNumbers.loadAll();
     final totals = await ReceiptTotals.loadAll();
-    final encrypted = await Vault.names();
+    final downloads = await Vault.exports();
     await TrHistory.load();
     if (mounted) {
       setState(() {
-        _encrypted = encrypted;
-        _plain = plain;
+        _downloads = downloads;
         _numbers = numbers;
         _totals = totals;
         final all = [...files, ...device];
@@ -925,17 +921,15 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     }
   }
 
-  /// Device images and downloaded images can need encryption.
-  List<File> get _encryptTargets {
-    final base = _isSelecting ? _selectedFiles : _receipts;
-    return base
-        .where(
-          (f) =>
-              (DeviceImages.isDevice(f) ||
-                  _plain.contains(ReceiptTotals.nameOf(f))) &&
-              !_encrypted.contains(ReceiptTotals.nameOf(f)),
-        )
-        .toList();
+  /// Only downloaded copies. It does not matter if the app image is saved,
+  /// in Trash or deleted forever.
+  Map<String, String> get _encryptTargets {
+    if (!_isSelecting) return _downloads;
+    final selected = _selectedFiles.map(ReceiptTotals.nameOf).toSet();
+    return {
+      for (final e in _downloads.entries)
+        if (selected.contains(e.key)) e.key: e.value,
+    };
   }
 
   /// Encrypts today's device images and removes today's app image copies.
@@ -955,13 +949,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
       }
 
       final done = await AutoEncrypt.run();
-      final after = await Vault.names();
-      final plain = await Vault.plainNames();
       if (!mounted) return;
-      setState(() {
-        _encrypted = after;
-        _plain = plain;
-      });
       if (done > 0) _showSnack('${_countText(done)} encrypted automatically.');
     } catch (e) {
       debugPrint('Auto encrypt failed: $e');
@@ -971,34 +959,34 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   }
 
   Future<void> _encrypt() async {
-    final files = _encryptTargets;
-    if (files.isEmpty) {
+    final targets = Map<String, String>.from(_encryptTargets);
+    if (targets.isEmpty) {
       final key = await VaultBackup.ensureKey(context);
       if (key == null || !mounted) return;
       await VaultBackup.restoreAll(key);
       await _reloadSaved();
       await _loadTrash();
-      _showSnack(
-        _isSelecting
-            ? 'Selected images need no encryption.'
-            : 'All images are already encrypted.',
-      );
+      _showSnack('No downloaded images to remove from the gallery.');
       return;
     }
     final ok = await _confirm(
       title: 'Encrypt?',
       message:
-          'Encrypt ${_countText(files.length)}? They will be removed from '
-          'your phone gallery and will show only in this app. Android may '
-          'ask you to confirm.',
+          'Remove ${_countText(targets.length)} downloaded from this app '
+          'out of your phone gallery? Android may ask you to confirm.',
       action: 'Encrypt',
       danger: false,
     );
     if (!ok || !mounted) return;
 
-    // Pattern is asked only the first time, or after a reinstall.
-    final key = await VaultBackup.ensureKey(context);
-    if (key == null || !mounted) {
+    // App images still saved or in Trash are backed up first. An image deleted
+    // forever is only removed from the gallery, so it needs no pattern.
+    final files = [
+      for (final f in [..._receipts, ..._trash])
+        if (targets.containsKey(ReceiptTotals.nameOf(f))) f,
+    ];
+    final key = files.isEmpty ? null : await VaultBackup.ensureKey(context);
+    if (!mounted || (files.isNotEmpty && key == null)) {
       _showSnack('Storage permission and pattern are needed to encrypt.');
       return;
     }
@@ -1015,24 +1003,28 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
 
     ({int done, int failed}) r;
     try {
-      await VaultBackup.restoreAll(key);
-
-      // Only images with a safe encrypted backup are removed from the gallery.
-      final safe = <File>[];
-      for (final f in files) {
-        final n = ReceiptTotals.nameOf(f);
-        if (await VaultBackup.backup(
-          f,
-          key,
-          total: _totals[n],
-          number: _numbers[n],
-        )) {
-          safe.add(f);
+      // An image whose backup fails stays in the gallery.
+      final unsafe = <String>{};
+      if (key != null) {
+        await VaultBackup.restoreAll(key);
+        for (final f in files) {
+          final n = ReceiptTotals.nameOf(f);
+          if (!await VaultBackup.backup(
+            f,
+            key,
+            total: _totals[n],
+            number: _numbers[n],
+          )) {
+            unsafe.add(n);
+          }
         }
       }
 
-      final res = await Vault.encryptFiles(safe);
-      r = (done: res.done, failed: res.failed + (files.length - safe.length));
+      final res = await Vault.encryptDownloads({
+        for (final t in targets.entries)
+          if (!unsafe.contains(t.key)) t.key: t.value,
+      });
+      r = (done: res.done, failed: res.failed + unsafe.length);
     } finally {
       if (mounted) Navigator.pop(context);
     }

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:token_taker/vault.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -39,6 +40,15 @@ class DeviceImages {
 
   static String _safe(String id) => id.replaceAll(RegExp(r'[^A-Za-z0-9]'), '_');
 
+  static String nameForId(String id) => '$prefix${_safe(id)}.jpg';
+
+  /// An edited image may show again, even if it was removed before.
+  static Future<void> unhide(String id) async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = List<String>.from(prefs.getStringList(_hiddenKey) ?? []);
+    if (list.remove(_safe(id))) await prefs.setStringList(_hiddenKey, list);
+  }
+
   static bool _isToday(DateTime d) {
     final n = DateTime.now();
     return d.year == n.year && d.month == n.month && d.day == n.day;
@@ -71,14 +81,22 @@ class DeviceImages {
       _running ??= _sync(appFiles).whenComplete(() => _running = null);
 
   static Future<List<File>> _sync(List<File> appFiles) async {
+    try {
+      await Vault.findEdits();
+    } catch (e) {
+      debugPrint('Could not look for edits: $e');
+    }
     final encrypted = await Vault.names();
     final exported = await Vault.exports(); // downloaded by the user
+    final edited = await Vault.editedIds();
+    final editedNames = edited.map(nameForId).toSet();
 
     final keep = <File>[];
     for (final f in await cached()) {
       if (_isToday(f.lastModifiedSync()) ||
           encrypted.contains(_nameOf(f)) ||
-          exported.containsKey(_nameOf(f))) {
+          exported.containsKey(_nameOf(f)) ||
+          editedNames.contains(_nameOf(f))) {
         keep.add(f);
       } else {
         try {
@@ -124,6 +142,7 @@ class DeviceImages {
       for (final a in assets) {
         final id = _safe(a.id);
         if (hidden.contains(id)) continue;
+        if (edited.contains(a.id)) continue; // handled below
         // Never import a copy made by the Download button.
         if (exported.containsValue(a.id) ||
             (a.title ?? '').startsWith(prefix)) {
@@ -142,6 +161,33 @@ class DeviceImages {
 
         final file = await _import(a, File('${folder.path}/$prefix$id.jpg'));
         if (file != null) result.add(file);
+      }
+
+      // Edited downloads, whatever their date.
+      final app = await getApplicationDocumentsDirectory();
+      for (final galleryId in edited) {
+        final a = await AssetEntity.fromId(galleryId);
+        final id = _safe(galleryId);
+        if (a == null || hidden.contains(id)) continue;
+        liveIds.add(id);
+
+        // Already moved to Trash or restored: don't import it again.
+        final name = nameForId(galleryId);
+        if (await File('${app.path}/trash_receipts/$name').exists() ||
+            await File('${app.path}/saved_receipts/$name').exists()) {
+          continue;
+        }
+
+        final target = File('${folder.path}/$name');
+        final when = a.modifiedDateTime;
+        if (!await target.exists() ||
+            (await target.lastModified()).isBefore(when)) {
+          await PhotoManager.clearFileCache();
+          if (await _import(a, target) == null) continue;
+          await target.setLastModified(when);
+          PaintingBinding.instance.imageCache.clear(); // show the new picture
+        }
+        result.add(target);
       }
 
       // Not in the gallery any more. Keep it if it is encrypted or has an
