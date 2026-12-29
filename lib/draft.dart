@@ -161,19 +161,19 @@ class DraftsDialog {
                 appBar: AppBar(
                   title: const Text('Drafts'),
                   bottom: const TabBar(
-                    tabs: [Tab(text: 'Manual'), Tab(text: 'Auto')],
+                    tabs: [Tab(text: 'Auto'), Tab(text: 'Manual')],
                   ),
                 ),
                 body: TabBarView(
                   children: [
                     _DraftList(
                       manager: manager,
-                      auto: false,
+                      auto: true,
                       onChanged: onChanged,
                     ),
                     _DraftList(
                       manager: manager,
-                      auto: true,
+                      auto: false,
                       onChanged: onChanged,
                     ),
                   ],

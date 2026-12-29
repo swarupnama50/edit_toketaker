@@ -587,7 +587,13 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       final sr = srControllers[i].text.trim();
 
       if (num.isNotEmpty || fr.isNotEmpty || sr.isNotEmpty) {
-        rows.add({'num': num, 'fr': fr, 'sr': sr});
+        rows.add({
+          'num': num,
+          'fr': fr,
+          'sr': sr,
+          'hfr': _hiddenFr[srControllers[i]] ?? '',
+          'trf': _trFromFr.contains(srControllers[i]) ? '1' : '',
+        });
       }
     }
 
@@ -1115,18 +1121,30 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
       addNewRow();
     }
 
+    final draftIsTR = draft['isTRMode'] as bool? ?? false;
+    final stayInTR = isTRMode; // TR is on right now
+
     setState(() {
-      isTRMode = draft['isTRMode'] as bool? ?? false;
+      isTRMode = stayInTR || draftIsTR;
       nameController.text = draft['name'] as String? ?? '';
       _draftManager.activeDraftId = draft['id'] as String?;
+      _trFromFr.clear();
+      _hiddenFr.clear();
 
       for (int i = 0; i < rows.length && i < numControllers.length; i++) {
         numControllers[i].text = rows[i]['num'] as String? ?? '';
         frControllers[i].text = rows[i]['fr'] as String? ?? '';
         srControllers[i].text = rows[i]['sr'] as String? ?? '';
+
+        // Bring back the FR details saved with a TR draft.
+        if (rows[i]['trf'] == '1') _trFromFr.add(srControllers[i]);
+        final hfr = rows[i]['hfr'] as String? ?? '';
+        if (hfr.isNotEmpty) _hiddenFr[srControllers[i]] = hfr;
       }
-      _trFromFr.clear();
-      _hiddenFr.clear();
+
+      // FR, SR draft opened while TR is on: move the amounts to TR.
+      if (stayInTR && !draftIsTR) _convertAmountsForTRMode();
+
       warnedDuplicateRows.clear();
       amountRevision.value++;
     });
@@ -1570,10 +1588,10 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
     moveToNextField(rowIndex, fieldType);
   }
 
-  // HP, AP, H, E -> light blue. V -> light yellow. Everything else -> black.
+  // HP, AP, H, E -> dark blue. V -> green. Everything else -> black.
   Color _numTextColor(String text) {
     final v = text.trim().toUpperCase();
-    if (v.endsWith('V')) return const Color(0xFF335E35); // light green
+    if (v.endsWith('V')) return const Color(0xFF2E7D32); // light green
     if (v == 'AP' || v == 'HP' || v.endsWith('H') || v.endsWith('E')) {
       return const Color.fromARGB(255, 10, 67, 133); // dark blue
     }
@@ -1622,13 +1640,12 @@ class _FirstScreenState extends State<FirstScreen> with WidgetsBindingObserver {
           style: TextStyle(
             fontSize: 23,
             height: 1.0, // tight line height keeps the box size the same
-            fontWeight: FontWeight.w600,
+            fontWeight: isNumber ? FontWeight.w700 : FontWeight.w600,
             color:
                 !enabled
                     ? Colors.grey.shade400
-                    : isNumber
-                    ? _numTextColor(controller.text)
-                    : const Color.fromARGB(255, 0, 0, 0),
+                    // Num and amount boxes take the colour of this row's Num.
+                    : _numTextColor(numControllers[rowIndex].text),
           ),
           inputFormatters: inputFormatters,
           onChanged: onChanged,

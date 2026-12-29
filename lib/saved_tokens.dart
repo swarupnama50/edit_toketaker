@@ -75,7 +75,7 @@ class TrHistory {
             int.parse(entry.split(':').first),
           ),
           on: entry.split(':')[1] == '1',
-          ends: entry.split(':')[2] == '1',
+          ends: entry.split(':').length > 2 && entry.split(':')[2] == '1',
         ),
     ];
   }
@@ -275,8 +275,26 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   static const Color _badgeColor = Color(0x2E000000);
   // Count badge (top-left) is darker so the number is easy to read.
   static const Color _countBadgeColor = Color(0x80000000);
+  // Background of the whole Trash screen.
+  static const Color _trashColor = Color.fromARGB(255, 160, 167, 122);
 
-  List<File> get _current => _inTrash ? _trash : _receipts;
+  // ---------- EARLIER (yesterday and old images) ----------
+  static const Duration _earlierTimeout = Duration(seconds: 30);
+  bool _earlierOpen = false;
+  Timer? _earlierTimer;
+  bool _touching = false;
+  bool _viewerOpen = false;
+  DateTime? _leftAt; // when the user switched to another app
+
+  bool _isToday(File f) =>
+      _dateOnly(f.lastModifiedSync()) == _dateOnly(DateTime.now());
+
+  /// The images on screen. Hidden earlier images are never selected.
+  List<File> get _current {
+    if (_inTrash) return _trash;
+    return _earlierOpen ? _receipts : _receipts.where(_isToday).toList();
+  }
+
   bool get _isSelecting => _selectedPaths.isNotEmpty;
   int get _todayCount {
     final today = _dateOnly(DateTime.now());
@@ -326,13 +344,112 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     WidgetsBinding.instance.removeObserver(this);
     _autoScrollTimer?.cancel();
     _flashTimer?.cancel();
+    _earlierTimer?.cancel();
     _scroll.dispose();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refreshAll();
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _leftAt ??= DateTime.now();
+      _stopEarlierTimer();
+      _touching = false;
+    }
+    if (state == AppLifecycleState.resumed) {
+      final left = _leftAt;
+      _leftAt = null;
+      if (left != null &&
+          DateTime.now().difference(left) >= _earlierTimeout &&
+          !_isSelecting &&
+          !_viewerOpen) {
+        _closeEarlier();
+      } else {
+        _restartEarlierTimer();
+      }
+      _refreshAll();
+    }
+  }
+
+  void _stopEarlierTimer() {
+    _earlierTimer?.cancel();
+    _earlierTimer = null;
+  }
+
+  /// Runs the 20 second timer only while Earlier is open and not in use.
+  void _syncEarlierTimer() {
+    final hold =
+        !_earlierOpen ||
+        _inTrash ||
+        _isSelecting ||
+        _touching ||
+        _viewerOpen ||
+        _leftAt != null;
+    if (hold) {
+      _stopEarlierTimer();
+      return;
+    }
+    _earlierTimer ??= Timer(_earlierTimeout, _autoCloseEarlier);
+  }
+
+  void _restartEarlierTimer() {
+    _stopEarlierTimer();
+    _syncEarlierTimer();
+  }
+
+  /// Glides back to the top first, so the list does not jump.
+  Future<void> _autoCloseEarlier() async {
+    _earlierTimer = null;
+    if (!mounted) return;
+    if (_scroll.hasClients && _scroll.offset > 0) {
+      await _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeInOut,
+      );
+    }
+    // The user may have touched the screen during the glide.
+    if (!mounted || _touching || _isSelecting || _viewerOpen) return;
+    _closeEarlier();
+  }
+
+  void _closeEarlier() {
+    _stopEarlierTimer();
+    if (!mounted || !_earlierOpen) return;
+    setState(() {
+      _earlierOpen = false;
+      if (!_inTrash) {
+        final visible = _current.map((f) => f.path).toSet();
+        _selectedPaths.removeWhere((p) => !visible.contains(p));
+      }
+    });
+  }
+
+  void _toggleEarlier() {
+    if (_earlierOpen) {
+      _closeEarlier();
+    } else {
+      final oldEnd =
+          _scroll.hasClients ? _scroll.position.maxScrollExtent : 0.0;
+      setState(() => _earlierOpen = true);
+
+      // If today's images fill the screen, scroll down to the earlier ones.
+      if (oldEnd > 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_scroll.hasClients) return;
+          final position = _scroll.position;
+          _scroll.animateTo(
+            math.min(
+              oldEnd + position.viewportDimension * 0.6,
+              position.maxScrollExtent,
+            ),
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.easeOut,
+          );
+        });
+      }
+    }
   }
 
   Future<void> _refreshAll() async {
@@ -477,6 +594,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     setState(() {
       _trash = files;
       if (_trash.isEmpty) _inTrash = false;
+      _selectedPaths.removeWhere((p) => !_current.any((f) => f.path == p));
     });
   }
 
@@ -526,6 +644,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
         final all = [...files, ...device];
         _sort(all);
         _receipts = all;
+        _selectedPaths.removeWhere((p) => !_current.any((f) => f.path == p));
       });
       unawaited(_autoEncryptNew());
     }
@@ -686,9 +805,10 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     final lo = math.min(anchor, currentIndex);
     final hi = math.max(anchor, currentIndex);
 
+    final list = _current;
     final next = Set<String>.from(_baseSelection);
-    for (int i = lo; i <= hi && i < _current.length; i++) {
-      next.add(_current[i].path);
+    for (int i = lo; i <= hi && i < list.length; i++) {
+      next.add(list[i].path);
     }
 
     if (next.length == _selectedPaths.length &&
@@ -704,9 +824,9 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   }
 
   int? _indexAt(Offset global) {
-    for (int i = 0; i < _current.length; i++) {
-      final box =
-          _cellKeys[_current[i].path]?.currentContext?.findRenderObject();
+    final list = _current;
+    for (int i = 0; i < list.length; i++) {
+      final box = _cellKeys[list[i].path]?.currentContext?.findRenderObject();
       if (box is! RenderBox || !box.attached) continue;
 
       final local = box.globalToLocal(global);
@@ -851,6 +971,11 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
 
     _flashTimer?.cancel();
     setState(() {
+      // Open Earlier if the image to flash is hidden inside it.
+      if (!_inTrash &&
+          _receipts.any((f) => list.contains(f.path) && !_isToday(f))) {
+        _earlierOpen = true;
+      }
       _flashPaths
         ..clear()
         ..addAll(list);
@@ -880,6 +1005,9 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     final initialIndex = dayFiles.indexWhere((item) => item.path == file.path);
     final trashBefore = _trash.map((f) => ReceiptTotals.nameOf(f)).toSet();
 
+    _viewerOpen = true;
+    _stopEarlierTimer();
+
     final result = await Navigator.push<Object?>(
       context,
       _fadeRoute<Object?>(
@@ -892,8 +1020,11 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
       ),
     );
 
+    _viewerOpen = false;
+
     // The viewer may have deleted or restored images.
     if (!mounted) return;
+    _restartEarlierTimer();
     await _reloadSaved();
     await _loadTrash();
     if (!mounted) return;
@@ -913,9 +1044,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     // Flash the image you just closed. If the viewer returns the index it
     // was on, use that. Otherwise use the one you tapped.
     var lastPath = file.path;
-    if (result is int && result >= 0 && result < dayFiles.length) {
-      lastPath = dayFiles[result].path;
-    }
+    if (result is String) lastPath = result;
     if (_current.any((f) => f.path == lastPath)) {
       _flash([lastPath], scroll: lastPath != file.path);
     }
@@ -1025,6 +1154,9 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
           if (!unsafe.contains(t.key)) t.key: t.value,
       });
       r = (done: res.done, failed: res.failed + unsafe.length);
+    } catch (e) {
+      _showSnack('Could not encrypt: $e');
+      return;
     } finally {
       if (mounted) Navigator.pop(context);
     }
@@ -1269,7 +1401,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
                         left: 2,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
+                            horizontal: 5,
                             vertical: 1,
                           ),
                           decoration: BoxDecoration(
@@ -1280,43 +1412,12 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
                             _countLabel(file),
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
                       ),
-
-                      // Total amount (top-right), not for device images
-                      if (!DeviceImages.isDevice(file))
-                        Positioned(
-                          top: 2,
-                          right: 2,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 1,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _badgeColor,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Builder(
-                              builder: (_) {
-                                final amount =
-                                    _totals[ReceiptTotals.nameOf(file)];
-                                return Text(
-                                  amount == null ? '₹ –' : '₹ $amount',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ),
 
                       // Time (bottom)
                       Positioned(
@@ -1493,9 +1594,72 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     );
   }
 
+  Widget _earlierButton(int count) {
+    return InkWell(
+      onTap: _toggleEarlier,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Earlier ($count)',
+              style: TextStyle(
+                color: Colors.grey.shade800,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(
+              _earlierOpen ? Icons.expand_more : Icons.chevron_right,
+              size: 20,
+              color: Colors.grey.shade800,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _earlierCorner(int count, {double bottom = 8}) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(12, 8, 12, bottom),
+      child: _earlierButton(count),
+    );
+  }
+
+  /// Touching or scrolling the list restarts the 30 seconds.
+  Widget _watchActivity({required Widget child}) {
+    void release(PointerEvent _) {
+      _touching = false;
+      _restartEarlierTimer();
+    }
+
+    return Listener(
+      onPointerDown: (_) {
+        _touching = true;
+        _stopEarlierTimer();
+      },
+      onPointerUp: release,
+      onPointerCancel: release,
+      child: NotificationListener<ScrollUpdateNotification>(
+        onNotification: (_) {
+          _restartEarlierTimer();
+          return false;
+        },
+        child: child,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    _syncEarlierTimer();
     final groups = _groupReceipts();
+    final earlierCount =
+        _inTrash ? 0 : _receipts.where((f) => !_isToday(f)).length;
     _positions = _mergedPositions();
     final orderedTitles = <String>[];
     if (groups.containsKey('Today')) orderedTitles.add('Today');
@@ -1513,6 +1677,16 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
 
     orderedTitles.addAll(olderTitles);
 
+    // On the main screen Today comes first, then the Earlier row.
+    final todayTitles =
+        _inTrash
+            ? orderedTitles
+            : orderedTitles.where((t) => t == 'Today').toList();
+    final earlierTitles =
+        _inTrash
+            ? <String>[]
+            : orderedTitles.where((t) => t != 'Today').toList();
+
     Widget title;
     if (_isSelecting) {
       title = Text('${_selectedPaths.length} selected');
@@ -1526,7 +1700,12 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
           if (_trash.isNotEmpty)
             IconButton(
               tooltip: 'Trash',
-              icon: Icon(Icons.delete, color: Colors.red.shade700),
+              icon: Badge(
+                backgroundColor: Colors.grey.shade700,
+                textColor: Colors.white,
+                label: Text('${_trash.length}'),
+                child: Icon(Icons.delete_outline, color: Colors.grey.shade700),
+              ),
               onPressed:
                   () => setState(() {
                     _inTrash = true;
@@ -1552,7 +1731,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     }
 
     return PopScope(
-      canPop: !_isSelecting && !_inTrash,
+      canPop: !_isSelecting && !_inTrash && !(_earlierOpen && earlierCount > 0),
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
 
@@ -1571,72 +1750,133 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
             _inTrash = false;
             _selectedPaths.clear();
           });
+        } else {
+          // Back closes Earlier.
+          _closeEarlier();
         }
       },
       child: EdgeSwipe(
         enabled: _swipeEnabled && !_isSelecting,
         icon: Icons.arrow_back,
         onSwipe: () => Navigator.maybePop(context),
-        child: Scaffold(
-          backgroundColor: _inTrash ? const Color(0xFFFDECEC) : null,
-          appBar: AppBar(
-            backgroundColor: _inTrash ? Colors.red.shade700 : null,
-            foregroundColor: _inTrash ? Colors.white : null,
-            leading: leading,
-            title: title,
-            actions: [
-              if (_isSelecting) ...[
-                if (!_inTrash) _encryptButton(),
-                IconButton(
-                  tooltip:
-                      _isEverythingSelected
-                          ? 'Deselect all'
-                          : 'Select everything',
-                  icon: Icon(
-                    _isEverythingSelected ? Icons.deselect : Icons.select_all,
-                  ),
-                  onPressed: _toggleSelectEverything,
-                ),
-              ] else if (_inTrash) ...[
-                if (_trash.isNotEmpty)
-                  TextButton.icon(
-                    onPressed: _deleteAllForever,
-                    icon: const Icon(Icons.delete_forever, size: 20),
-                    label: const Text('Delete all'),
-                    style: TextButton.styleFrom(foregroundColor: Colors.white),
-                  ),
-              ] else ...[
-                _encryptButton(),
-                // Keeps it where it sits in selection mode
-                // (the space of the "Select everything" button).
-                const SizedBox(width: 48),
-              ],
-            ],
-          ),
-          body:
-              _current.isEmpty
-                  ? Center(
-                    child: Text(
-                      _inTrash ? 'Trash is empty' : 'No images saved yet',
-                      style: const TextStyle(fontSize: 16, color: Colors.grey),
+        child: Theme(
+          data: Theme.of(context),
+          child: Scaffold(
+            backgroundColor: _inTrash ? _trashColor : const Color(0xFFE5E5EA),
+            appBar: AppBar(
+              backgroundColor: _inTrash ? _trashColor : const Color(0xFFE5E5EA),
+
+              surfaceTintColor: Colors.transparent,
+              scrolledUnderElevation: 0,
+              leading: leading,
+              title: title,
+              actions: [
+                if (_isSelecting) ...[
+                  if (!_inTrash) _encryptButton(),
+                  IconButton(
+                    tooltip:
+                        _isEverythingSelected
+                            ? 'Deselect all'
+                            : 'Select everything',
+                    icon: Icon(
+                      _isEverythingSelected ? Icons.deselect : Icons.select_all,
                     ),
-                  )
-                  : ListView(
-                    key: _listKey,
-                    controller: _scroll,
-                    children: [
-                      for (final t in orderedTitles)
-                        _buildDateSection(t, groups[t]!),
-                      const SizedBox(height: 8),
-                    ],
+                    onPressed: _toggleSelectEverything,
                   ),
-          // The bar slides in and out smoothly.
-          bottomNavigationBar: AnimatedSize(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOut,
-            alignment: Alignment.topCenter,
-            child:
-                _isSelecting ? _buildSelectionBar() : const SizedBox.shrink(),
+                ] else if (_inTrash) ...[
+                  if (_trash.isNotEmpty)
+                    TextButton.icon(
+                      onPressed: _deleteAllForever,
+                      icon: const Icon(Icons.delete_forever, size: 20),
+                      label: const Text('Delete all'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.red.shade700,
+                      ),
+                    ),
+                ] else ...[
+                  _encryptButton(),
+                  // Keeps it where it sits in selection mode
+                  // (the space of the "Select everything" button).
+                  const SizedBox(width: 48),
+                ],
+              ],
+            ),
+            body: _watchActivity(
+              child:
+                  (_inTrash ? _trash : _receipts).isEmpty
+                      ? Center(
+                        child: Text(
+                          _inTrash ? 'Trash is empty' : 'No images saved yet',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            color: Colors.grey,
+                          ),
+                        ),
+                      )
+                      : CustomScrollView(
+                        key: _listKey,
+                        controller: _scroll,
+                        slivers: [
+                          SliverList.list(
+                            children: [
+                              for (final t in todayTitles)
+                                _buildDateSection(t, groups[t]!),
+                              if (!_inTrash && todayTitles.isEmpty)
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 32),
+                                  child: Text(
+                                    'No tokens today',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      color: Colors.grey,
+                                    ),
+                                  ),
+                                ),
+                              if (_earlierOpen && earlierCount > 0) ...[
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: _earlierCorner(earlierCount),
+                                ),
+                                for (final t in earlierTitles)
+                                  _buildDateSection(t, groups[t]!),
+                              ],
+                            ],
+                          ),
+                          // Closed: bottom-left, or below today's images.
+                          if (!_earlierOpen && earlierCount > 0)
+                            SliverFillRemaining(
+                              hasScrollBody: false,
+                              child: Align(
+                                alignment: Alignment.bottomLeft,
+                                child: _earlierCorner(
+                                  earlierCount,
+                                  bottom:
+                                      12 +
+                                      MediaQuery.viewPaddingOf(context).bottom,
+                                ),
+                              ),
+                            )
+                          else
+                            SliverToBoxAdapter(
+                              child: SizedBox(
+                                height:
+                                    8 +
+                                    MediaQuery.viewPaddingOf(context).bottom,
+                              ),
+                            ),
+                        ],
+                      ),
+            ),
+
+            // The bar slides in and out smoothly.
+            bottomNavigationBar: AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOut,
+              alignment: Alignment.topCenter,
+              child:
+                  _isSelecting ? _buildSelectionBar() : const SizedBox.shrink(),
+            ),
           ),
         ),
       ),

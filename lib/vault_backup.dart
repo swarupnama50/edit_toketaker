@@ -454,6 +454,7 @@ class VaultBackup {
       if (restore != true || !context.mounted) return 0;
     }
 
+    if (!context.mounted) return 0;
     key ??= await ensureKey(context); // creates or asks for the pattern
     if (key == null) return 0;
 

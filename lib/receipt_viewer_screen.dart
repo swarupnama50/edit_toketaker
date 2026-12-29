@@ -7,6 +7,7 @@ import 'package:token_taker/receipttotal_calculate_sharehelper.dart';
 import 'package:token_taker/saved_tokens.dart';
 import 'package:token_taker/thermal_print_helper.dart';
 import 'package:token_taker/vault.dart';
+import 'package:token_taker/device_images.dart';
 
 class ReceiptViewerScreen extends StatefulWidget {
   final List<File> files;
@@ -27,7 +28,7 @@ class ReceiptViewerScreen extends StatefulWidget {
 }
 
 class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
-  static const double _panelHeight = 214;
+  static const double _panelHeight = 52;
 
   late PageController _pageController;
   late final List<File> _files;
@@ -39,6 +40,7 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
   Offset? _downPos;
   bool _multiTouch = false;
   bool _verticalLocked = false;
+  bool _wasVertical = false; // stays true until the next touch
   int _pointers = 0;
   double _dragY = 0;
   bool _dragging = false;
@@ -47,6 +49,7 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
   final Set<String> _shareSel = {};
   bool _printing = false;
   bool _downloading = false;
+  bool _restoring = false;
   Map<String, ReceiptNumber> _numbers = {};
 
   String _titleText() {
@@ -74,8 +77,54 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
       _files.length,
       (_) => PhotoViewScaleStateController(),
     );
-    ReceiptNumbers.loadAll().then((m) {
-      if (mounted) setState(() => _numbers = m);
+    _keepSameGroup();
+  }
+
+  /// Keeps only images of the same day and type as the opened one.
+  Future<void> _keepSameGroup() async {
+    final numbers = await ReceiptNumbers.loadAll();
+    await TrHistory.load();
+    if (!mounted || _files.isEmpty) return;
+
+    _numbers = numbers; // needed by _isTR
+    final current = _files[_currentIndex];
+    final day = DateUtils.dateOnly(current.lastModifiedSync());
+    final tr = _isTR(current);
+
+    final group =
+        _files
+            .where(
+              (f) =>
+                  DateUtils.dateOnly(f.lastModifiedSync()) == day &&
+                  _isTR(f) == tr,
+            )
+            .toList();
+
+    if (group.length == _files.length) {
+      setState(() {});
+      return;
+    }
+
+    final oldController = _pageController;
+    final extra = <PhotoViewScaleStateController>[];
+
+    setState(() {
+      while (_scaleControllers.length > group.length) {
+        extra.add(_scaleControllers.removeLast());
+      }
+      _files
+        ..clear()
+        ..addAll(group);
+      _currentIndex = _files.indexOf(current);
+      _pageController = PageController(initialPage: _currentIndex);
+      _shareSel.removeWhere((p) => !_files.any((f) => f.path == p));
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      oldController.dispose();
+      for (final controller in extra) {
+        controller.dispose();
+      }
     });
   }
 
@@ -101,12 +150,14 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
       _downPos = e.position;
       _multiTouch = false;
       _verticalLocked = false;
+      _wasVertical = false;
     } else {
       _multiTouch = true; // pinch zoom
     }
   }
 
   void _panelDragUpdate(DragUpdateDetails d) {
+    if (_wasVertical) return;
     if (!_pageController.hasClients) return;
     final p = _pageController.position;
     p.jumpTo(
@@ -115,6 +166,7 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
   }
 
   void _panelDragEnd(DragEndDetails d) {
+    if (_wasVertical) return;
     if (!_pageController.hasClients) return;
 
     final v = d.velocity.pixelsPerSecond.dx;
@@ -161,6 +213,27 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
     final selected = _files.where((f) => _shareSel.contains(f.path)).toList();
     if (selected.isEmpty) return;
 
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Download?'),
+            content: Text('Download ${selected.length} selected image(s)?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Download'),
+              ),
+            ],
+          ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
     setState(() => _downloading = true);
     try {
       final r = await Vault.download(selected);
@@ -171,7 +244,6 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
             ? 'Downloaded ${r.done} image(s).'
             : '${r.done} downloaded. ${r.failed} failed.',
       );
-      _closePanel();
     } catch (e) {
       if (mounted) TopSnack.show(context, 'Could not download: $e');
     } finally {
@@ -243,10 +315,15 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
     final d = e.position - _downPos!;
 
     if (!_verticalLocked) {
-      final isCorrectDirection = _panelOpen ? d.dy > 14 : d.dy < -14;
+      final isCorrectDirection = _panelOpen ? d.dy > 8 : d.dy < -8;
 
-      if (isCorrectDirection && d.dy.abs() > d.dx.abs() * 2) {
+      if (isCorrectDirection && d.dy.abs() > d.dx.abs()) {
         _verticalLocked = true;
+        _wasVertical = true;
+        // Cancel any sideways movement that already started.
+        if (_pageController.hasClients) {
+          _pageController.jumpToPage(_currentIndex);
+        }
       } else {
         return;
       }
@@ -256,8 +333,8 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
       _dragging = true;
       _dragY =
           _panelOpen
-              ? (d.dy * 0.6).clamp(0.0, 160.0)
-              : (d.dy * 0.6).clamp(-160.0, 0.0);
+              ? (d.dy * 0.6).clamp(0.0, _panelHeight)
+              : (d.dy * 0.6).clamp(-_panelHeight, 0.0);
     });
   }
 
@@ -310,15 +387,7 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
   void _setPanelOpen(bool open) {
     if (_panelOpen == open) return;
 
-    final oldController = _pageController;
-
-    final newController = PageController(
-      initialPage: _currentIndex,
-      viewportFraction: open ? 0.86 : 1.0,
-    );
-
     setState(() {
-      _pageController = newController;
       _panelOpen = open;
 
       if (open && _files.isNotEmpty) {
@@ -326,10 +395,6 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
           ..clear()
           ..add(_files[_currentIndex].path);
       }
-    });
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      oldController.dispose();
     });
   }
 
@@ -349,6 +414,20 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
   }
 
   int get _shareCount => _files.where((f) => _shareSel.contains(f.path)).length;
+
+  bool _isTR(File f) =>
+      DeviceImages.isDevice(f)
+          ? TrHistory.wasOn(f.lastModifiedSync())
+          : _numbers[ReceiptTotals.nameOf(f)]?.tr ?? false;
+
+  /// All images of the same type (TR or FR/SR) as the one on screen.
+  List<File> get _sameTypeFiles {
+    final tr = _isTR(_files[_currentIndex]);
+    return _files.where((f) => _isTR(f) == tr).toList();
+  }
+
+  bool get _isSameTypeSelected =>
+      _sameTypeFiles.every((f) => _shareSel.contains(f.path));
 
   Future<void> _shareSelected() async {
     final files = _files.where((f) => _shareSel.contains(f.path)).toList();
@@ -375,7 +454,7 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
   }
 
   Future<void> _restore() async {
-    if (_files.isEmpty) return;
+    if (_files.isEmpty || _restoring) return;
 
     // Panel open: restore all selected. Panel closed: only the current image.
     final selected =
@@ -387,6 +466,7 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
 
     final restoredPaths = <String>{};
 
+    _restoring = true;
     for (final file in selected) {
       try {
         await ReceiptStorage.restore(file);
@@ -395,6 +475,7 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
         // Keep failed files in the viewer.
       }
     }
+    _restoring = false;
 
     if (!mounted) return;
 
@@ -592,6 +673,8 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
   }
 
   Widget _buildSharePanel() {
+    if (_files.isEmpty) return const SizedBox.shrink();
+
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onHorizontalDragUpdate: _panelDragUpdate,
@@ -601,52 +684,49 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
         color: Theme.of(context).colorScheme.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              TextButton(
+              // Left: Delete
+              IconButton(
+                tooltip: widget.isTrash ? 'Delete forever' : 'Delete',
+                icon: Icon(
+                  widget.isTrash ? Icons.delete_forever : Icons.delete,
+                ),
+                color: Colors.red,
+                onPressed: _shareCount == 0 ? null : _handleDeleteSelected,
+              ),
+
+              // Middle: Download (not in Trash)
+              if (widget.isTrash)
+                const SizedBox(width: 48)
+              else
+                IconButton(
+                  tooltip: 'Download',
+                  icon: const Icon(Icons.download),
+                  onPressed:
+                      _shareCount == 0 || _downloading ? null : _handleDownload,
+                ),
+
+              // Right: Select all
+              IconButton(
+                tooltip: _isSameTypeSelected ? 'Clear' : 'Select all',
+                icon: Icon(
+                  _isSameTypeSelected ? Icons.deselect : Icons.select_all,
+                ),
                 onPressed: () {
                   setState(() {
-                    if (_shareCount == _files.length) {
+                    if (_isSameTypeSelected) {
                       _shareSel.clear();
                     } else {
-                      _shareSel.addAll(_files.map((f) => f.path));
+                      final paths = _sameTypeFiles.map((f) => f.path).toList();
+                      _shareSel
+                        ..clear()
+                        ..addAll(paths);
                     }
                   });
                 },
-                child: Text(
-                  _shareCount == _files.length ? 'Clear' : 'Select all',
-                  style: const TextStyle(fontSize: 14),
-                ),
-              ),
-
-              // Current image selection tick
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _toggleCurrentImageSelection,
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 4, top: 8, bottom: 8),
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color:
-                          _shareSel.contains(_files[_currentIndex].path)
-                              ? Colors.blue
-                              : Colors.black45,
-                      border: Border.all(color: Colors.white, width: 1.5),
-                    ),
-                    child: Icon(
-                      _shareSel.contains(_files[_currentIndex].path)
-                          ? Icons.check
-                          : Icons.add,
-                      color: Colors.white,
-                      size: 19,
-                    ),
-                  ),
-                ),
               ),
             ],
           ),
@@ -664,46 +744,26 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
       onPointerUp: _onPointerUp,
       onPointerCancel: _onPointerCancel,
       child: PopScope(
-        canPop: !_panelOpen,
+        canPop: false,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && _panelOpen) _closePanel();
+          if (didPop) return;
+          if (_panelOpen) {
+            _closePanel();
+          } else {
+            Navigator.pop(context, _files[_currentIndex].path);
+          }
         },
         child: Scaffold(
+          backgroundColor:
+              widget.isTrash
+                  ? const Color(0xFFA0A77A)
+                  : const Color(0xFFE5E5EA),
           appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            surfaceTintColor: Colors.transparent,
+            foregroundColor: Colors.grey.shade800,
             title: Text(_panelOpen ? '$_shareCount selected' : _titleText()),
             actions: [
-              // Delete appears on the LEFT of Print when panel slides up.
-              if (_panelOpen)
-                Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: TextButton.icon(
-                    onPressed: _shareCount == 0 ? null : _handleDeleteSelected,
-                    icon: Icon(
-                      widget.isTrash ? Icons.delete_forever : Icons.delete,
-                      size: 20,
-                    ),
-                    label: Text(
-                      '($_shareCount)',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    style: TextButton.styleFrom(
-                      foregroundColor: Colors.red,
-                      disabledForegroundColor: Colors.grey,
-                    ),
-                  ),
-                ),
-
-              // Download: panel up and at least 1 image selected.
-              if (_panelOpen && !widget.isTrash && _shareCount > 0)
-                IconButton(
-                  tooltip: 'Download',
-                  icon: const Icon(Icons.download),
-                  onPressed: _downloading ? null : _handleDownload,
-                ),
-
               // Print always stays at the top-right corner.
               if (!widget.isTrash)
                 _printing
@@ -725,58 +785,121 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
           body: Stack(
             children: [
               AnimatedPadding(
-                duration: const Duration(milliseconds: 300),
+                duration:
+                    _dragging
+                        ? Duration.zero
+                        : const Duration(milliseconds: 300),
                 curve: Curves.easeOutCubic,
-                padding: EdgeInsets.only(bottom: _panelOpen ? _panelHeight : 0),
+                padding: EdgeInsets.only(
+                  bottom: _panelOpen ? _panelHeight - _dragY : -_dragY,
+                ),
                 child: Stack(
                   children: [
-                    PhotoViewGallery.builder(
-                      key: ObjectKey(_pageController),
-                      itemCount: _files.length,
-                      pageController: _pageController,
-                      gaplessPlayback: true,
-                      backgroundDecoration: BoxDecoration(
-                        color: Theme.of(context).scaffoldBackgroundColor,
-                      ),
-                      scrollPhysics: const PageScrollPhysics(),
-                      onPageChanged: (index) {
-                        setState(() {
-                          _currentIndex = index;
-                        });
+                    Listener(
+                      onPointerUp: (e) {
+                        final start = _downPos;
+                        if (_panelOpen &&
+                            !_multiTouch && // not a pinch
+                            !_verticalLocked && // not a slide
+                            start != null &&
+                            (e.position - start).distance < 10) {
+                          _toggleCurrentImageSelection();
+                        }
                       },
-                      builder: (context, index) {
-                        return PhotoViewGalleryPageOptions(
-                          gestureDetectorBehavior: HitTestBehavior.translucent,
-                          imageProvider: FileImage(_files[index]),
-                          initialScale: PhotoViewComputedScale.contained,
-                          minScale: PhotoViewComputedScale.contained,
-                          maxScale: PhotoViewComputedScale.covered * 5,
-                          scaleStateController: _scaleControllers[index],
-                          errorBuilder: (context, error, stackTrace) {
-                            return const Center(
-                              child: Icon(Icons.broken_image, size: 60),
-                            );
-                          },
-                        );
-                      },
-                    ),
-                    if (_panelOpen)
-                      Positioned.fill(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.translucent,
-                          onTap: _toggleCurrentImageSelection,
+                      child: PhotoViewGallery.builder(
+                        key: ObjectKey(_pageController),
+                        itemCount: _files.length,
+                        pageController: _pageController,
+                        gaplessPlayback: true,
+                        backgroundDecoration: BoxDecoration(
+                          color:
+                              widget.isTrash
+                                  ? const Color(0xFFA0A77A)
+                                  : const Color(0xFFE5E5EA),
                         ),
-                      ),
+                        scrollPhysics:
+                            _verticalLocked
+                                ? const NeverScrollableScrollPhysics()
+                                : const PageScrollPhysics(),
+                        onPageChanged: (index) {
+                          setState(() {
+                            _currentIndex = index;
+                          });
+                        },
+                        builder: (context, index) {
+                          final file = _files[index];
+                          final selected = _shareSel.contains(file.path);
+
+                          return PhotoViewGalleryPageOptions.customChild(
+                            gestureDetectorBehavior:
+                                HitTestBehavior.translucent,
+                            initialScale: PhotoViewComputedScale.contained,
+                            minScale: PhotoViewComputedScale.contained,
+                            maxScale: PhotoViewComputedScale.covered * 5,
+                            scaleStateController: _scaleControllers[index],
+                            scaleStateCycle:
+                                (state) => state, // double tap does nothing
+                            child: Center(
+                              // The Stack is exactly as big as the image.
+                              child: Stack(
+                                children: [
+                                  Image.file(
+                                    file,
+                                    // Lets small images fill the screen too.
+                                    scale: 0.01,
+                                    gaplessPlayback: true,
+                                    filterQuality: FilterQuality.medium,
+                                    errorBuilder:
+                                        (_, _, _) => const Icon(
+                                          Icons.broken_image,
+                                          size: 60,
+                                        ),
+                                  ),
+                                  if (_panelOpen)
+                                    Positioned(
+                                      right: 0,
+                                      bottom: 0,
+                                      child: Container(
+                                        width: 32,
+                                        height: 32,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color:
+                                              selected
+                                                  ? Colors.blue
+                                                  : Colors.black45,
+                                          border: Border.all(
+                                            color: Colors.white,
+                                            width: 1.5,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          selected ? Icons.check : Icons.add,
+                                          color: Colors.white,
+                                          size: 19,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ), // PhotoViewGallery
+                    ), // Listener
                   ],
                 ),
               ),
               if (widget.onShare != null || widget.isTrash)
                 AnimatedPositioned(
-                  duration: const Duration(milliseconds: 300),
+                  duration:
+                      _dragging
+                          ? Duration.zero
+                          : const Duration(milliseconds: 300),
                   curve: Curves.easeOutCubic,
                   left: 0,
                   right: 0,
-                  bottom: _panelOpen ? 0 : -(_panelHeight + 30),
+                  bottom: (_panelOpen ? 0 : -(_panelHeight + 30)) - _dragY,
                   height: _panelHeight,
                   child: _buildSharePanel(),
                 ),
