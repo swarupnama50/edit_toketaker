@@ -277,7 +277,7 @@ class DeviceImages {
       final big = longest > _maxSide;
 
       Uint8List? bytes;
-      if (isJpg && !big && longest > 0) {
+      if (isJpg && longest > 0) {
         bytes = await a.originBytes;
       } else {
         final s = (longest > 0 && big) ? _maxSide / longest : 1.0;

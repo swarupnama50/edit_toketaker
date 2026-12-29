@@ -250,6 +250,8 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   final Set<String> _selectedPaths = {};
   Map<String, int> _totals = {};
   Map<String, String> _downloads = {}; // copies in the phone gallery
+  Set<String> _encrypted = {};
+  Set<String> _edited = {};
   Map<String, ReceiptNumber> _numbers = {};
   bool _inTrash = false;
   bool _autoBusy = false;
@@ -490,9 +492,14 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     final totals = await ReceiptTotals.loadAll();
     final numbers = await ReceiptNumbers.loadAll();
     final downloads = await Vault.exports();
+    final encrypted = await Vault.names();
+    final edited =
+        (await Vault.editedIds()).map(DeviceImages.nameForId).toSet();
     await TrHistory.load();
     if (mounted) {
       setState(() {
+        _encrypted = encrypted;
+        _edited = edited;
         _downloads = downloads;
         _totals = totals;
         _numbers = numbers;
@@ -635,9 +642,14 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     final numbers = await ReceiptNumbers.loadAll();
     final totals = await ReceiptTotals.loadAll();
     final downloads = await Vault.exports();
+    final encrypted = await Vault.names();
+    final edited =
+        (await Vault.editedIds()).map(DeviceImages.nameForId).toSet();
     await TrHistory.load();
     if (mounted) {
       setState(() {
+        _encrypted = encrypted;
+        _edited = edited;
         _downloads = downloads;
         _numbers = numbers;
         _totals = totals;
@@ -1050,13 +1062,22 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     }
   }
 
-  /// Only downloaded copies. It does not matter if the app image is saved,
-  /// in Trash or deleted forever.
+  /// Downloaded copies, plus camera photos and screenshots not yet encrypted.
   Map<String, String> get _encryptTargets {
-    if (!_isSelecting) return _downloads;
+    final all = <String, String>{};
+    for (final f in _receipts) {
+      if (!DeviceImages.isDevice(f)) continue;
+      final name = ReceiptTotals.nameOf(f);
+      if (_encrypted.contains(name) || _edited.contains(name)) continue;
+      // The file name holds the phone gallery id.
+      all[name] = name.substring(DeviceImages.prefix.length, name.length - 4);
+    }
+    all.addAll(_downloads);
+
+    if (!_isSelecting) return all;
     final selected = _selectedFiles.map(ReceiptTotals.nameOf).toSet();
     return {
-      for (final e in _downloads.entries)
+      for (final e in all.entries)
         if (selected.contains(e.key)) e.key: e.value,
     };
   }
@@ -1079,7 +1100,10 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
 
       final done = await AutoEncrypt.run();
       if (!mounted) return;
-      if (done > 0) _showSnack('${_countText(done)} encrypted automatically.');
+      if (done > 0) {
+        await _loadTotals();
+        _showSnack('${_countText(done)} encrypted automatically.');
+      }
     } catch (e) {
       debugPrint('Auto encrypt failed: $e');
     } finally {
@@ -1095,14 +1119,14 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
       await VaultBackup.restoreAll(key);
       await _reloadSaved();
       await _loadTrash();
-      _showSnack('No downloaded images to remove from the gallery.');
+      _showSnack('No images to remove from the gallery.');
       return;
     }
     final ok = await _confirm(
       title: 'Encrypt?',
       message:
-          'Remove ${_countText(targets.length)} downloaded from this app '
-          'out of your phone gallery? Android may ask you to confirm.',
+          'Remove ${_countText(targets.length)} from your phone gallery? '
+          'They stay inside this app. Android may ask you to confirm.',
       action: 'Encrypt',
       danger: false,
     );

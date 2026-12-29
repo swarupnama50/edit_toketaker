@@ -24,11 +24,11 @@ dependencies:
   open_filex: ^5.0.0
   flutter_tts: ^4.2.5
   photo_manager: ^3.12.0
-  encrypt: ^5.0.3
   flutter_secure_storage: ^11.2.0
-  crypto: ^3.0.8
   pointycastle: ^3.9.1
   device_info_plus: ^13.3.0
+  cryptography: ^2.9.0
+  cryptography_flutter: ^2.3.4
 
 dev_dependencies:
   flutter_test:

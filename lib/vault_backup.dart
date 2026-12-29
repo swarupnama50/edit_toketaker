@@ -5,7 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:device_info_plus/device_info_plus.dart';
-import 'package:encrypt/encrypt.dart' as enc;
+import 'package:cryptography/cryptography.dart' as cg;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
@@ -107,21 +107,21 @@ class VaultBackup {
     return kd.process(Uint8List.fromList(utf8.encode(pattern.join('-'))));
   }
 
-  static Uint8List _seal(Uint8List data, Uint8List key) {
-    final iv = enc.IV.fromSecureRandom(12);
-    final aes = enc.Encrypter(enc.AES(enc.Key(key), mode: enc.AESMode.gcm));
-    final out = aes.encryptBytes(data, iv: iv).bytes;
-    return (BytesBuilder()
-          ..add(iv.bytes)
-          ..add(out))
-        .toBytes();
+  static final _aes = cg.AesGcm.with256bits();
+
+  static Future<Uint8List> _seal(Uint8List data, Uint8List key) async {
+    final box = await _aes.encrypt(data, secretKey: cg.SecretKey(key));
+    return box.concatenation(); // iv + ciphertext + tag, same as before
   }
 
-  static Uint8List _open(Uint8List blob, Uint8List key) {
-    final iv = enc.IV(Uint8List.sublistView(blob, 0, 12));
-    final aes = enc.Encrypter(enc.AES(enc.Key(key), mode: enc.AESMode.gcm));
+  static Future<Uint8List> _open(Uint8List blob, Uint8List key) async {
+    final box = cg.SecretBox.fromConcatenation(
+      blob,
+      nonceLength: 12,
+      macLength: 16,
+    );
     return Uint8List.fromList(
-      aes.decryptBytes(enc.Encrypted(Uint8List.sublistView(blob, 12)), iv: iv),
+      await _aes.decrypt(box, secretKey: cg.SecretKey(key)),
     );
   }
 
@@ -147,7 +147,7 @@ class VaultBackup {
         if (p == null) return null;
         final k = await Isolate.run(() => _derive(p, salt));
         try {
-          _open(check, k);
+          await _open(check, k);
           key = k;
           break;
         } catch (_) {
@@ -182,7 +182,7 @@ class VaultBackup {
         await File('${dir.path}/.nomedia').writeAsBytes(const []);
         await saltFile.writeAsBytes(salt, flush: true);
         await checkFile.writeAsBytes(
-          _seal(Uint8List.fromList(utf8.encode('token_taker_ok')), k),
+          await _seal(Uint8List.fromList(utf8.encode('token_taker_ok')), k),
           flush: true,
         );
         key = k;
@@ -222,7 +222,7 @@ class VaultBackup {
                 ..add(meta)
                 ..add(img))
               .toBytes();
-      final sealed = await Isolate.run(() => _seal(plain, key));
+      final sealed = await _seal(plain, key);
       final tmp = File('${dir.path}/$name.tmp');
       await tmp.writeAsBytes(sealed, flush: true);
       await tmp.rename('${dir.path}/$name.enc');
@@ -252,10 +252,6 @@ class VaultBackup {
         key,
         onProgress,
       ).whenComplete(() => _restoring = null);
-
-  // Separate method, so the isolate receives only these two values.
-  static Future<Uint8List> _openInBackground(Uint8List blob, Uint8List key) =>
-      Isolate.run(() => _open(blob, key));
 
   /// Backed up images that are missing in the app.
   static Future<Map<String, File>> _missing() async {
@@ -307,7 +303,7 @@ class VaultBackup {
         final isDev = name.startsWith(DeviceImages.prefix);
         final path = '${(isDev ? devDir : receipts).path}/$name';
 
-        final plain = await _openInBackground(await source.readAsBytes(), key);
+             final plain = await _open(await source.readAsBytes(), key);
         final len = ByteData.sublistView(plain, 0, 4).getUint32(0);
         final meta =
             jsonDecode(utf8.decode(plain.sublist(4, 4 + len)))
