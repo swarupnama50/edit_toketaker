@@ -195,11 +195,13 @@ class ReceiptStorage {
     }
 
     await move(file, await trashDir());
+    VaultBackup.setTrashed(ReceiptTotals.nameOf(file), true);
   }
 
   static Future<void> restore(File file) async {
     final target = await receiptsDir();
     await move(file, target);
+    VaultBackup.setTrashed(ReceiptTotals.nameOf(file), false);
 
     // Mark this receipt as manually restored.
     final marker = File(

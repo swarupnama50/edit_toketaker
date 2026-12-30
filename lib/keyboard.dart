@@ -167,7 +167,7 @@ class KeyboardTalkback {
     if (v.isEmpty) return;
 
     if (v.endsWith('I')) {
-      say('i');
+      say('fill');
       return;
     }
 
@@ -234,9 +234,9 @@ class AppKeyboard extends StatelessWidget {
   /// Height of one key. Fonts and icons scale with it (44 = base size).
   final double keyHeight;
 
-  static const Color _background = Color(0xFFD5D9E0);
+  static const Color _background = Color(0xFFE6EAF0);
   static const Color _letterColor = Color(0xFFE6F4FF);
-  static const Color _actionColor = Color(0xFFE3E7ED);
+  static const Color _actionColor = Color(0xFFCBD2DD);
   static const Color _popupColor = Color(0xFFE0E0E0); // light gray
 
   double get _scale => keyHeight / 44;
@@ -345,25 +345,34 @@ class AppKeyboard extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Row 1: [HP / i]  1  2  3  V
+            // Row 1: [HP]  1  2  3  Back
             Row(
               children: [
                 _hpOrIKey(),
                 _digit('1'),
                 _digit('2'),
                 _digit('3'),
-                amountMode ? _spacer() : _letter('V'),
+                _backspace(),
               ],
             ),
 
-            // Row 2: AP  4  5  6  Back
+            // Row 2: [AP / i]  4  5  6  V
             Row(
               children: [
-                amountMode ? _letter('i') : _letter('AP'),
+                amountMode
+                    ? _key(
+                      'Fill',
+                      () => onKey('i'),
+                      color: _letterColor,
+                      textColor: primaryColor,
+                      fontSize: 15,
+                      flex: 2,
+                    )
+                    : _letter('AP'),
                 _digit('4'),
                 _digit('5'),
                 _digit('6'),
-                _backspace(),
+                amountMode ? _spacer() : _letter('V'),
               ],
             ),
 
@@ -399,7 +408,7 @@ class AppKeyboard extends StatelessWidget {
                           _key(
                             'SPACE',
                             onSpace,
-                            color: const Color.fromARGB(255, 187, 161, 211),
+                            color: _actionColor,
                             textColor: Colors.black,
                             fontSize: 15,
                             flex: 9,

@@ -157,6 +157,13 @@ class DeviceImages {
           continue;
         }
 
+        // Already in Trash or saved: don't import a second copy.
+        final docs = folder.parent.path;
+        if (await File('$docs/trash_receipts/$prefix$id.jpg').exists() ||
+            await File('$docs/saved_receipts/$prefix$id.jpg').exists()) {
+          continue;
+        }
+
         if (await _isDuplicate(a, appFiles)) continue;
 
         final file = await _import(a, File('${folder.path}/$prefix$id.jpg'));

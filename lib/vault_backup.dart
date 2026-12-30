@@ -62,8 +62,29 @@ class VaultBackup {
     return ok;
   }
 
+  /// Remembers, across reinstalls, that an image is in Trash.
+  static void setTrashed(String name, bool trashed) {
+    try {
+      final marker = File('${dir.path}/$name.trash');
+      if (trashed) {
+        _prepare();
+        if (!marker.existsSync()) marker.writeAsBytesSync(const []);
+      } else if (marker.existsSync()) {
+        marker.deleteSync();
+      }
+    } catch (e) {
+      debugPrint('Trash marker failed: $e');
+    }
+  }
+
   /// App images are always encrypted: mark them and back them up.
   static Future<void> secureAppImages(List<File> files) async {
+    // Also covers images trashed before this update.
+    for (final f in files) {
+      if (f.parent.path.endsWith('trash_receipts') && f.existsSync()) {
+        setTrashed(_nameOf(f), true);
+      }
+    }
     final app = files.where((f) => !DeviceImages.isDevice(f)).toList();
     if (app.isEmpty) return;
 
@@ -234,6 +255,7 @@ class VaultBackup {
   }
 
   static Future<void> remove(String name) async {
+    setTrashed(name, false);
     try {
       final f = File('${dir.path}/$name.enc');
       if (await f.exists()) await f.delete();
@@ -301,9 +323,14 @@ class VaultBackup {
     Future<void> restoreOne(String name, File source) async {
       try {
         final isDev = name.startsWith(DeviceImages.prefix);
-        final path = '${(isDev ? devDir : receipts).path}/$name';
+        final trashed = File('${dir.path}/$name.trash').existsSync();
+        final folder =
+            trashed
+                ? await ReceiptStorage.trashDir()
+                : (isDev ? devDir : receipts);
+        final path = '${folder.path}/$name';
 
-             final plain = await _open(await source.readAsBytes(), key);
+        final plain = await _open(await source.readAsBytes(), key);
         final len = ByteData.sublistView(plain, 0, 4).getUint32(0);
         final meta =
             jsonDecode(utf8.decode(plain.sublist(4, 4 + len)))
@@ -322,7 +349,7 @@ class VaultBackup {
             );
           }
           final n = DateTime.now();
-          if (when.isBefore(DateTime(n.year, n.month, n.day))) {
+          if (!trashed && when.isBefore(DateTime(n.year, n.month, n.day))) {
             await File('$path.restored').writeAsString('restored', flush: true);
           }
         }
