@@ -77,8 +77,21 @@ class DeviceImages {
 
   /// [appFiles] = every receipt the app saved (saved + trash), used to skip
   /// images the app itself put in the phone gallery.
-  static Future<List<File>> sync({required List<File> appFiles}) =>
-      _running ??= _sync(appFiles).whenComplete(() => _running = null);
+  static Future<List<File>>? _queued;
+  static List<File> _latest = [];
+
+  static Future<List<File>> sync({required List<File> appFiles}) {
+    _latest = appFiles;
+    final current = _running;
+    if (current == null) return _start();
+    return _queued ??= current.then((_) {}, onError: (_) {}).then((_) {
+      _queued = null;
+      return _start();
+    });
+  }
+
+  static Future<List<File>> _start() =>
+      _running = _sync(_latest).whenComplete(() => _running = null);
 
   static Future<List<File>> _sync(List<File> appFiles) async {
     try {

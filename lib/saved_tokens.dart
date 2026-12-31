@@ -631,6 +631,22 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     final trash = await ReceiptStorage.listJpgs(
       await ReceiptStorage.trashDir(),
     );
+    final shown = _receipts.map((f) => f.path).toSet();
+    final ready =
+        (await DeviceImages.cached())
+            .where((f) => _isToday(f) || shown.contains(f.path))
+            .toList();
+    _numbers = await ReceiptNumbers.loadAll();
+    _encrypted = await Vault.names();
+    _edited = (await Vault.editedIds()).map(DeviceImages.nameForId).toSet();
+    _downloads = await Vault.exports();
+    await TrHistory.load();
+    if (mounted) {
+      setState(() {
+        _receipts = [...files, ...ready.where((f) => f.existsSync())];
+        _sort(_receipts);
+      });
+    }
     final device = await DeviceImages.sync(appFiles: [...files, ...trash]);
     final appImages = [...files, ...trash];
     final plain = await Vault.plainNames();
@@ -707,7 +723,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
           '',
         );
 
-    if (DeviceImages.isDevice(file)) return 'D$number';
+    if (DeviceImages.isDevice(file)) return '${number}D';
     return number.isEmpty ? '–' : number;
   }
 
@@ -1351,8 +1367,8 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
       padding: const EdgeInsets.only(bottom: 8),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: crossAxisCount,
-        crossAxisSpacing: 0,
-        mainAxisSpacing: 0,
+        crossAxisSpacing: 1,
+        mainAxisSpacing: 1,
         childAspectRatio: 1,
       ),
       itemCount: files.length,
@@ -1391,6 +1407,10 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
                 borderRadius: BorderRadius.circular(6),
                 child: Container(
                   color: Colors.white,
+                  foregroundDecoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: Colors.black26, width: 0.8),
+                  ),
                   child: Stack(
                     fit: StackFit.expand,
                     children: [

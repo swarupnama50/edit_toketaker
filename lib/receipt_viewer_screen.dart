@@ -80,11 +80,30 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
     _keepSameGroup();
   }
 
+  ImageProvider _provider(File f) => ResizeImage(
+    FileImage(f, scale: 0.01),
+    width: 2400,
+    height: 6000,
+    policy: ResizeImagePolicy.fit,
+  );
+
+  void _precacheAround(int index) {
+    for (final i in [index, index + 1, index - 1]) {
+      if (i >= 0 && i < _files.length) {
+        precacheImage(_provider(_files[i]), context, onError: (_, _) {});
+      }
+    }
+  }
+
   /// Keeps only images of the same day and type as the opened one.
   Future<void> _keepSameGroup() async {
     final numbers = await ReceiptNumbers.loadAll();
     await TrHistory.load();
     if (!mounted || _files.isEmpty) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _precacheAround(_currentIndex);
+    });
 
     _numbers = numbers; // needed by _isTR
     final current = _files[_currentIndex];
@@ -825,6 +844,7 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
                           setState(() {
                             _currentIndex = index;
                           });
+                          _precacheAround(index);
                         },
                         builder: (context, index) {
                           final file = _files[index];
@@ -843,10 +863,8 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
                               // The Stack is exactly as big as the image.
                               child: Stack(
                                 children: [
-                                  Image.file(
-                                    file,
-                                    // Lets small images fill the screen too.
-                                    scale: 0.01,
+                                  Image(
+                                    image: _provider(file),
                                     gaplessPlayback: true,
                                     filterQuality: FilterQuality.medium,
                                     errorBuilder:

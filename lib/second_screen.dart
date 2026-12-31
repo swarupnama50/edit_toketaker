@@ -267,7 +267,7 @@ class TokenSaver {
 
       final prefs = await SharedPreferences.getInstance();
       // Setting 0 prints one step bigger than the base size (19).
-      final sizeLevel = (prefs.getInt(_valueSizeKey) ?? 0).clamp(-4, 4) + 2;
+      final sizeLevel = (prefs.getInt(_valueSizeKey) ?? 2).clamp(-4, 4) + 2;
 
       if (!context.mounted) return false;
 
@@ -281,6 +281,9 @@ class TokenSaver {
         time: DateTime.now(),
         textScaler: TextScaler.noScaling,
         discountPercent: SettingsKeys.discountFor(prefs, total(data, isTRMode)),
+        roundStep:
+            prefs.getInt(SettingsKeys.discountRoundStep) ??
+            SettingsKeys.discountRoundStepDefault,
       );
 
       final shot = await _capture(context, receipt);
@@ -460,10 +463,12 @@ class _ReceiptView extends StatelessWidget {
   final TextScaler textScaler;
   final int valueSizeLevel; // 0 = default, +1 bigger, -1 smaller
   final double discountPercent; // 0 = discount off
+  final int roundStep; // 0 = no rounding
 
   const _ReceiptView({
     this.valueSizeLevel = 0,
     this.discountPercent = 0,
+    this.roundStep = 0,
     required this.data,
     required this.name,
     required this.isTR,
@@ -670,6 +675,15 @@ class _ReceiptView extends StatelessWidget {
   Widget build(BuildContext context) {
     final totalAmount = TokenSaver.total(data, isTR);
 
+    // Same "Pay" and "Save" as the first screen.
+    final pay = SettingsKeys.payable(totalAmount, discountPercent, roundStep);
+    final saved = totalAmount - pay;
+    // Recalculate the percentage only if extra discount was given.
+    final shownPercent =
+        pay == SettingsKeys.afterDiscount(totalAmount, discountPercent)
+            ? discountPercent
+            : double.parse((saved * 100 / totalAmount).toStringAsFixed(2));
+
     const double receiptWidth = 330;
     const double hPad = 6;
     const double contentWidth = receiptWidth - hPad;
@@ -793,13 +807,13 @@ class _ReceiptView extends StatelessWidget {
                       if (discountPercent > 0) ...[
                         _amountLine('Total', '₹$totalAmount'),
                         _amountLine(
-                          'Discount (${SettingsKeys.percentText(discountPercent)}%)',
-                          '−₹${totalAmount - SettingsKeys.afterDiscount(totalAmount, discountPercent)}',
+                          'Discount (${SettingsKeys.percentText(shownPercent)}%)',
+                          '−₹$saved',
                           farLeft: true,
                         ),
                         _amountLine(
                           'Net Total',
-                          '₹${SettingsKeys.afterDiscount(totalAmount, discountPercent)}',
+                          '₹$pay',
                           big: true,
                           farLeft: true,
                         ),

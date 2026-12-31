@@ -231,7 +231,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _printShift = shift;
       _lengthOn = lengthOn;
       _lengthMm = lengthMm;
-      _valueSize = (prefs.getInt(SettingsKeys.valueSizeLevel) ?? 0).clamp(
+      _valueSize = (prefs.getInt(SettingsKeys.valueSizeLevel) ?? 2).clamp(
         -4,
         4,
       );
@@ -649,7 +649,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   String get _valueSizeText {
-    if (_valueSize == 0) return 'Default (0)';
+    if (_valueSize == 2) return 'Default (+2)';
+    if (_valueSize == 0) return 'Normal (0)';
     return _valueSize > 0 ? 'Bigger (+$_valueSize)' : 'Smaller ($_valueSize)';
   }
 

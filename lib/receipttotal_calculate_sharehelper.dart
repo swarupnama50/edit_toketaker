@@ -129,7 +129,7 @@ class ReceiptPosition {
     final n = i < 0 ? 1 : i + 1;
 
     if (numberOnly) return '$n'; // share caption: number only, no D
-    if (isDev) return 'D$n';
+    if (isDev) return '${n}D';
     return tr ? 'TR $n' : '$n';
   }
 }
