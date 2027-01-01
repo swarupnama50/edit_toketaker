@@ -14,6 +14,7 @@ import 'package:token_taker/receipttotal_calculate_sharehelper.dart';
 import 'package:token_taker/saved_tokens.dart';
 import 'package:token_taker/vault_backup.dart';
 import 'package:token_taker/settings_screen.dart';
+import 'package:token_taker/device_images.dart';
 
 /// Everything needed to save a token as an image. Used by FirstScreen.
 class TokenSaver {
@@ -227,9 +228,14 @@ class TokenSaver {
   }
 
   static Future<void> _viewSaved(BuildContext context, File file) async {
-    final files = await ReceiptStorage.listJpgs(
+    final saved = await ReceiptStorage.listJpgs(
       await ReceiptStorage.receiptsDir(),
     );
+    // Device images already in the app (fast, no gallery scan).
+    final device = await DeviceImages.cached();
+
+    // Newest first, same as the Tokens screen.
+    final files = [...saved, ...device.where((f) => f.existsSync())];
     files.sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
 
     final index = files.indexWhere((f) => f.path == file.path);
