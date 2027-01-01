@@ -286,7 +286,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   static const Duration _earlierTimeout = Duration(seconds: 30);
   bool _earlierOpen = false;
   Timer? _earlierTimer;
-  bool _touching = false;
+  int _touchCount = 0;
   bool _viewerOpen = false;
   DateTime? _leftAt; // when the user switched to another app
 
@@ -359,7 +359,6 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
         state == AppLifecycleState.hidden) {
       _leftAt ??= DateTime.now();
       _stopEarlierTimer();
-      _touching = false;
     }
     if (state == AppLifecycleState.resumed) {
       final left = _leftAt;
@@ -381,16 +380,9 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     _earlierTimer = null;
   }
 
-  /// Runs the 20 second timer only while Earlier is open and not in use.
+  /// Timer runs whenever Earlier is open.
   void _syncEarlierTimer() {
-    final hold =
-        !_earlierOpen ||
-        _inTrash ||
-        _isSelecting ||
-        _touching ||
-        _viewerOpen ||
-        _leftAt != null;
-    if (hold) {
+    if (!_earlierOpen) {
       _stopEarlierTimer();
       return;
     }
@@ -406,6 +398,14 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   Future<void> _autoCloseEarlier() async {
     _earlierTimer = null;
     if (!mounted) return;
+
+    // Busy: wait another 30 seconds.
+    if (_inTrash || _isSelecting || _viewerOpen || _leftAt != null) {
+      _syncEarlierTimer();
+      return;
+    }
+
+    final touches = _touchCount;
     if (_scroll.hasClients && _scroll.offset > 0) {
       await _scroll.animateTo(
         0,
@@ -413,8 +413,8 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
         curve: Curves.easeInOut,
       );
     }
-    // The user may have touched the screen during the glide.
-    if (!mounted || _touching || _isSelecting || _viewerOpen) return;
+    // Stay open if the user touched during the glide.
+    if (!mounted || touches != _touchCount) return;
     _closeEarlier();
   }
 
@@ -1676,20 +1676,14 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
     );
   }
 
-  /// Touching or scrolling the list restarts the 30 seconds.
+  /// Every tap or scroll restarts the 30 seconds.
   Widget _watchActivity({required Widget child}) {
-    void release(PointerEvent _) {
-      _touching = false;
-      _restartEarlierTimer();
-    }
-
     return Listener(
       onPointerDown: (_) {
-        _touching = true;
-        _stopEarlierTimer();
+        _touchCount++;
+        _restartEarlierTimer();
       },
-      onPointerUp: release,
-      onPointerCancel: release,
+      onPointerUp: (_) => _restartEarlierTimer(),
       child: NotificationListener<ScrollUpdateNotification>(
         onNotification: (_) {
           _restartEarlierTimer();

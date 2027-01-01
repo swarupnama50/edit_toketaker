@@ -142,7 +142,7 @@ class DeviceImages {
       final assets =
           paths.isEmpty
               ? <AssetEntity>[]
-              : await paths.first.getAssetListRange(start: 0, end: 300);
+              : await paths.first.getAssetListRange(start: 0, end: 5000);
 
       final prefs = await SharedPreferences.getInstance();
       final hidden = (prefs.getStringList(_hiddenKey) ?? <String>[]).toSet();
