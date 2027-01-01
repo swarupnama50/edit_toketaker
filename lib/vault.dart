@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:token_taker/device_images.dart';
+import 'package:token_taker/app_permissions.dart';
 
 /// "Encrypted" = hidden from the phone gallery, visible only inside the app.
 /// The image stays in the app's private folder and still shows in Tokens.
@@ -197,8 +198,7 @@ class Vault {
   /// Looks for edited, replaced or deleted downloads.
   static Future<void> findEdits() async {
     // With limited access a missing image does not mean it was deleted.
-    final ps = await PhotoManager.requestPermissionExtend();
-    if (!ps.isAuth) return;
+    if (!await AppPermissions.hasFullPhotos()) return;
     final downloads = await exports();
     if (downloads.isEmpty) return;
 

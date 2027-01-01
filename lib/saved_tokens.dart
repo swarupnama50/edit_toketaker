@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:token_taker/auto_encrypt.dart';
 import 'package:token_taker/edge_swipe.dart';
 import 'package:token_taker/settings_screen.dart';
+import 'package:token_taker/app_permissions.dart';
 
 /// Smooth fade when opening the viewer.
 Route<T> _fadeRoute<T>(Widget page) {
@@ -33,6 +34,20 @@ Route<T> _fadeRoute<T>(Widget page) {
 /// Tells whether TR mode was on at a given time.
 class TrHistory {
   static const String _key = 'tr_mode_history';
+  static const String _keptKey = 'tr_restored';
+  static Map<int, bool> _kept = {};
+
+  static int _sec(DateTime t) => t.millisecondsSinceEpoch ~/ 1000;
+
+  static Future<void> keep(DateTime time, bool tr) async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList(_keptKey) ?? <String>[];
+    await prefs.setStringList(_keptKey, [
+      ...list,
+      '${_sec(time)}:${tr ? 1 : 0}',
+    ]);
+    _kept[_sec(time)] = tr;
+  }
 
   static List<({DateTime at, bool on, bool ends})> _log = [];
   static bool _autoOn = SettingsKeys.autoTrDefaultEnabled;
@@ -78,12 +93,19 @@ class TrHistory {
           ends: entry.split(':').length > 2 && entry.split(':')[2] == '1',
         ),
     ];
+
+    _kept = {
+      for (final e in prefs.getStringList(_keptKey) ?? <String>[])
+        int.parse(e.split(':')[0]): e.split(':')[1] == '1',
+    };
   }
 
   static DateTime _at(DateTime day, int minutes) =>
       DateTime(day.year, day.month, day.day, minutes ~/ 60, minutes % 60);
 
   static bool wasOn(DateTime time) {
+    final kept = _kept[_sec(time)];
+    if (kept != null) return kept;
     // The last switch made at or before this time.
     ({DateTime at, bool on, bool ends})? last;
     for (final e in _log) {
@@ -331,13 +353,15 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
 
     // After a reinstall: ask the pattern once and bring the images back.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!await AppPermissions.ensure(context) || !mounted) return;
+      await _refreshAll();
+      if (!mounted) return;
       final n = await VaultBackup.startupRestore(
         context,
         onProgress: _showRestored,
       );
       if (n > 0 && mounted) {
-        await _reloadSaved();
-        await _loadTrash();
+        await _refreshAll();
         _showSnack('${_countText(n)} restored.');
       }
     });
@@ -1130,6 +1154,7 @@ class _SavedReceiptsScreenState extends State<SavedReceiptsScreen>
   }
 
   Future<void> _encrypt() async {
+    if (!await AppPermissions.ensure(context) || !mounted) return;
     final targets = Map<String, String>.from(_encryptTargets);
     if (targets.isEmpty) {
       final key = await VaultBackup.ensureKey(context);

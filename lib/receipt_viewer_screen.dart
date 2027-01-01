@@ -8,6 +8,7 @@ import 'package:token_taker/saved_tokens.dart';
 import 'package:token_taker/thermal_print_helper.dart';
 import 'package:token_taker/vault.dart';
 import 'package:token_taker/device_images.dart';
+import 'package:token_taker/app_permissions.dart';
 
 class ReceiptViewerScreen extends StatefulWidget {
   final List<File> files;
@@ -229,6 +230,7 @@ class _ReceiptViewerScreenState extends State<ReceiptViewerScreen> {
 
   Future<void> _handleDownload() async {
     if (_downloading) return;
+    if (!await AppPermissions.ensure(context) || !mounted) return;
     final selected = _files.where((f) => _shareSel.contains(f.path)).toList();
     if (selected.isEmpty) return;
 

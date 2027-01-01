@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
-
+import 'package:token_taker/app_permissions.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:cryptography/cryptography.dart' as cg;
 import 'package:flutter/foundation.dart';
@@ -77,8 +77,28 @@ class VaultBackup {
     }
   }
 
+  /// Adds the TR mark to backups made before this update.
+  static Future<void> _addTrToOld(List<File> files) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = await _cached();
+    if (key == null || prefs.getBool('tr_backup_done') == true) return;
+    if (!await AppPermissions.hasFiles()) return;
+
+    var ok = true;
+    for (final f in [
+      ...await DeviceImages.cached(),
+      ...files.where(DeviceImages.isDevice),
+    ]) {
+      if (File('${dir.path}/${_nameOf(f)}.enc').existsSync()) {
+        ok = await backup(f, key) && ok;
+      }
+    }
+    if (ok) await prefs.setBool('tr_backup_done', true);
+  }
+
   /// App images are always encrypted: mark them and back them up.
   static Future<void> secureAppImages(List<File> files) async {
+    await _addTrToOld(files);
     // Also covers images trashed before this update.
     for (final f in files) {
       if (f.parent.path.endsWith('trash_receipts') && f.existsSync()) {
@@ -226,13 +246,17 @@ class VaultBackup {
     try {
       _prepare();
       final name = _nameOf(f);
+      await TrHistory.load();
       final meta = utf8.encode(
         jsonEncode({
           'ms': f.lastModifiedSync().millisecondsSinceEpoch,
           'dev': DeviceImages.isDevice(f),
           'total': total,
           'no': number?.no,
-          'tr': number?.tr,
+          'tr':
+              DeviceImages.isDevice(f)
+                  ? TrHistory.wasOn(f.lastModifiedSync())
+                  : number?.tr,
         }),
       );
       final img = await f.readAsBytes();
@@ -336,6 +360,9 @@ class VaultBackup {
             jsonDecode(utf8.decode(plain.sublist(4, 4 + len)))
                 as Map<String, dynamic>;
         final when = DateTime.fromMillisecondsSinceEpoch(meta['ms'] as int);
+        if (isDev && meta['tr'] != null) {
+          await TrHistory.keep(when, meta['tr'] == true);
+        }
 
         if (!isDev) {
           if (meta['total'] != null) {

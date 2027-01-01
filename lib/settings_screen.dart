@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:token_taker/receipttotal_calculate_sharehelper.dart';
 import 'package:token_taker/thermal_print_helper.dart'; // file with ThermalPrinterService
 import 'package:token_taker/vault_backup.dart';
+import 'package:token_taker/app_permissions.dart';
 
 /// All settings keys and defaults in one place.
 class SettingsKeys {
@@ -556,6 +557,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (_restoring) return; // ignore a double tap
     _restoring = true;
     try {
+      if (!await AppPermissions.ensure(context) || !mounted) return;
       final message = await VaultBackup.restoreFromSettings(context);
       if (message != null && mounted) widget.showMessage(message);
     } finally {

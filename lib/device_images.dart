@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:token_taker/vault_backup.dart';
+import 'package:token_taker/app_permissions.dart';
 
 /// Today's photos from the phone gallery (screenshots, camera, etc.),
 /// copied into the app so they behave like normal receipt files.
@@ -118,8 +119,7 @@ class DeviceImages {
       }
     }
     try {
-      final ps = await PhotoManager.requestPermissionExtend();
-      if (!ps.hasAccess) return keep;
+      if (!await AppPermissions.hasPhotos()) return keep;
 
       final now = DateTime.now();
       final start = DateTime(now.year, now.month, now.day);
