@@ -553,6 +553,27 @@ class _ReceiptView extends StatelessWidget {
   // How much wider the values are drawn (1.0 = normal). Height is unchanged.
   static const double _valueWidthScale = 1.065;
 
+  /// Drawn width of an amount, used to size the columns.
+  double _valueWidth(String value) {
+    final painter = TextPainter(
+      text: _withSmallRupee(
+        value,
+        TextStyle(
+          fontSize: 19.0 + valueSizeLevel,
+          fontWeight: FontWeight.w500,
+          height: 1.1,
+        ),
+        4,
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: textScaler,
+      maxLines: 1,
+    )..layout();
+    final width = painter.width * _valueWidthScale;
+    painter.dispose();
+    return width;
+  }
+
   Widget _cell(
     String value, {
     bool isHeader = false,
@@ -568,18 +589,24 @@ class _ReceiptView extends StatelessWidget {
             ? Alignment.centerRight
             : Alignment.center;
 
-    final text = Text.rich(
-      _withSmallRupee(
-        value.isEmpty ? ' ' : value,
-        TextStyle(
-          color: Colors.black,
-          fontSize: isHeader ? 14.0 : (widen ? 19.0 + valueSizeLevel : 17.0),
-          fontWeight: isHeader ? FontWeight.w600 : FontWeight.w500,
-          height: 1.1,
+    final text = FittedBox(
+      fit: BoxFit.scaleDown, // shrinks only if it can't fit
+      alignment: scaleAlignment,
+      child: Text.rich(
+        _withSmallRupee(
+          value.isEmpty ? ' ' : value,
+          TextStyle(
+            color: Colors.black,
+            fontSize: isHeader ? 14.0 : (widen ? 19.0 + valueSizeLevel : 17.0),
+            fontWeight: isHeader ? FontWeight.w600 : FontWeight.w500,
+            height: 1.1,
+          ),
+          4,
         ),
-        4,
+        maxLines: 1, // never wrap the amount
+        softWrap: false,
+        textAlign: align,
       ),
-      textAlign: align,
     );
 
     return Padding(
@@ -726,9 +753,45 @@ class _ReceiptView extends StatelessWidget {
     final frW = _textWidth('FR', headerStyle);
     final gap =
         isTR ? 0.0 : (headerRight - nameLeft - numW - frW - lastHeaderW) / 2;
-    final w0 = nameLeft + numW + gap / 2; // Num column ends mid-gap
-    final w1 = frW + gap; // FR centered between the two gaps
-    final w2 = contentWidth - w0 - w1; // SR column takes the rest
+    // Widest text in each column.
+    double numMax = numW;
+    double frMax = frW;
+    double srMax = lastHeaderW;
+    for (var i = 0; i < data.length; i++) {
+      final item = data[i];
+      numMax = math.max(numMax, _valueWidth(item['num'] ?? ''));
+      if (!isTR) {
+        frMax = math.max(
+          frMax,
+          _valueWidth(_amountOrX(item['fr'] ?? '', 'fr', i)),
+        );
+        srMax = math.max(
+          srMax,
+          _valueWidth(_amountOrX(item['sr'] ?? '', 'sr', i)),
+        );
+      }
+    }
+
+    const double frShift = 8; // increase to move FR more to the left
+    final baseW0 = nameLeft + numW + gap / 2;
+    final baseW1 = frW + gap;
+
+    final minW0 = numInset + numMax + 6;
+    final frNeed = frMax + 10;
+    final srNeed = srMax + lastInset + 7;
+
+    // SR grows when its amount is big.
+    var w2 = math.max(contentWidth - (baseW0 - frShift) - baseW1, srNeed);
+    // FR moves left first, then gets narrower.
+    final w0 = math.max(minW0, contentWidth - w2 - baseW1);
+    var w1 = contentWidth - w0 - w2;
+
+    // Both amounts very big: share the space, FittedBox shrinks the text.
+    if (w1 < frNeed) {
+      final space = contentWidth - w0;
+      w1 = space * frNeed / (frNeed + srNeed);
+      w2 = space - w1;
+    }
 
     final columnWidths =
         isTR
